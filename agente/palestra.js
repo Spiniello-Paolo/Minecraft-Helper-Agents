@@ -492,6 +492,7 @@ async function teamEpisode(bots, k) {
     if (dead.has(b.username)) { grave('guardia', id, tapes[i].box); (info.cause ||= []).push(tapes[i].box?.causa); }
   });
   watchers.delete(onLine);
+  workers.forEach(w => w.dispose()); // altrimenti i riflessi di questa prova resterebbero attivi nelle prossime
   arena.clear();
   record(names.join('+'), 'guardia', id, genes, score, dead.size > 0, begun, info, error);
   for (const b of bots) while (b.health <= 0 && !b.gone) await sleep(500);
@@ -595,6 +596,7 @@ async function companionEpisode(bot, k, who = null, wanted = '') {
   done = true;
   clearInterval(watch);
   handlers?.();
+  worker?.dispose();
   current = show ? { stop() {} } : null;
   bot.off('death', onDeath);
   if (died) { await sleep(300); info = { ...info, causa: tape.box?.causa }; grave('compagno', id, tape.box); }
@@ -700,6 +702,7 @@ async function episode(bot, role, k, old = role === 'contadino' && !!process.env
   if (died) { await sleep(300); info = { ...info, causa: tape.box?.causa }; grave(role, id, tape.box); }
   tape.end();
   bot.off('blockUpdate', onDug);
+  worker?.dispose();
   arena.clear();
   record(bot.username, role, id, genes, score, died, begun, info, error);
   while (bot.health <= 0 && !bot.gone) await sleep(500);

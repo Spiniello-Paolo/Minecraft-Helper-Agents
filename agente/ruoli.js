@@ -47,7 +47,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
   // I riflessi (lava, soffocamento...) di questo lavoratore: dispose li toglie, altrimenti quelli dei giri passati agirebbero insieme ai nuovi
   const hooks = [];
   const hook = (e, f) => { bot.on(e, f); hooks.push([e, f]); };
-  const dispose = () => { for (const [e, f] of hooks.splice(0)) bot.removeListener(e, f); };
+  const dispose = () => { for (const [e, f] of hooks.splice(0)) bot.removeListener(e, f); if (bot.dig === ourDig) bot.dig = plainDig; };
   const ally = n => (typeof allies === 'function' ? allies(n) : allies.includes(n)); // le altre guardie
   const ctl = { stop: false, reason: '', recall: false };
   const progress = {};
@@ -947,7 +947,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
   // Scavo che non resta appeso: se un colpo lo sposta il server rifiuta lo scavo e mineflayer aspetterebbe per sempre.
   // E se arriva un nemico si smette subito, prima ci si difende
   const plainDig = bot.dig;
-  bot.dig = async (block, ...rest) => {
+  const ourDig = async (block, ...rest) => {
     let why = '', watch;
     const until = Date.now() + (block ? bot.digTime(block) : 0) + 2500;
     try {
@@ -961,6 +961,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       return await Promise.race([plainDig(block, ...rest), new Promise((_, no) => { const t = setInterval(() => { if (why) { clearInterval(t); no(new Error(why)); } else if (!watch) clearInterval(t); }, 100); })]);
     } finally { clearInterval(watch); watch = null; }
   };
+  bot.dig = ourDig;
   // Al centro della sua casella: a cavallo di due il server non lascia mettere i blocchi accanto
   async function center() {
     const c = bot.entity.position.floored().offset(0.5, 0, 0.5);
