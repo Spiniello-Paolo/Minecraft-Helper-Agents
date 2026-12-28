@@ -1,6 +1,6 @@
 {
   "name": "minecraft-helper-agents",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Minecraft bots that work on their own: miner, farmer, storekeeper, guard and companion",
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
