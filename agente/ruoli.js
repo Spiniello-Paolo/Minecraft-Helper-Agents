@@ -77,6 +77,13 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
     [...enchants(bot.heldItem), ...enchants(bot.inventory.slots[5])], bot.entity.effects);
   // Lavora sott'acqua solo con l'elmo adatto: respirazione e affinità acquatica
   const diver = () => enchanted(/respiration/) && enchanted(/aqua_affinity/);
+  // Mentre aspetta qualcosa nessuno guarda l'aria: se sta fermo sott'acqua e ne ha poca, nuota in su
+  let sunk = 0, lifting = false;
+  hook('physicsTick', () => {
+    const low = !escaping && !bot.vehicle && water(headCell()) && (bot.oxygenLevel ?? 20) < 9 && !diver();
+    sunk = low ? sunk + 1 : 0;
+    if (sunk > 15) { bot.setControlState('jump', true); lifting = true; } else if (lifting && !low) { lifting = false; bot.setControlState('jump', false); }
+  });
   let wade = 0; // fino a quando può attraversare l'acqua profonda, come ultima risorsa
   // Stalagmiti: cadendoci sopra il danno raddoppia. Mai atterrarci né camminarci, e niente salti in giù se c'è una punta anche lì accanto
   const spike = p => at(p)?.name === 'pointed_dripstone';
@@ -2634,6 +2641,8 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
     roaming = true;
     lair = { post, r: Math.min(g.raggio, 16) };
     await takeKit(home, 'guardia');
+    // Ogni tanto la cassa si chiude a metà e quello che sembra preso non c'è: riguarda le tasche e riprova una volta
+    if (!grave && (!worn(/_chestplate$/) || !items(/_sword$/).length)) { await sleep(20); await takeKit(home, 'guardia'); }
     let kills = 0;
     const armed = () => items(/_(sword|axe)$/).length > 0;
     let rearmAt = 0, bareSaid = 0;
@@ -2976,8 +2985,12 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       if (!worn('shield') && items('shield')[0]) await bot.equip(items('shield')[0], 'off-hand').catch(() => {});
     };
     try {
+      let turnAt = 0;
       for (let n = 0; Date.now() < end && bot.health > 0; n++) {
         check();
+        // Almeno un tick a giro, come la guardia: un'azione che finisce subito, ripetuta senza pause, bloccherebbe tutto il programma
+        if (performance.now() - turnAt < 5) await sleep(1);
+        turnAt = performance.now();
         if (burning || freeing) { await sleep(5); continue; }
         const e = him();
         if (e) { seen = e.position.clone(); lost = 0; lair = { post: e.position, r: Math.max(6, g.lontano - 3) }; }

@@ -64,7 +64,7 @@ Orders for a single bot:
 
 ## Training
 
-The guard, farmer and miner have numeric parameters (when to retreat, at what distance to strike, how often to check the field) that are tuned by many trials on a separate server, keeping variants of the best strategies. The results are in `agente/dati/mestieri/strategie-*.json`. In a real world the bots use the best strategy and do not change it.
+The guard, companion, farmer and miner have numeric parameters (when to retreat, at what distance to strike, how often to check the field) that are tuned by many trials on a separate server, keeping variants of the best strategies. The results are in `agente/dati/mestieri/strategie-*.json`. In a real world the bots use the best strategy and do not change it.
 
 ```
 npm run palestra     one training server

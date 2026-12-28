@@ -14,8 +14,8 @@ Bot Minecraft (Node.js, ESM, mineflayer + mineflayer-pathfinder) per Minecraft J
 * `agente/ordini.js`: come si legge un ordine in chat, uguale per centrale e bot.
 * `agente/vivo.js`: apprendimento durante il gioco; quello che ha imparato ogni bot è in `dati/mestieri/vivo-<bot>.json`.
 * `agente/copia.js`: copie dei mondi veri (solo lettura) e repliche dei dintorni di una casa. `CASA=1 npm run notte` allena le guardie lì, senza torce.
-* `agente/palestra.js`, `notte.js`, `strategie.js`: allenamento. `agente/simula.js`: prova su una copia di un mondo.
-* `agente/index.js`, `giocatore.js`, `llm.js`, `abilita.js`, `libreria.js`, `squadra.js`, `allena.js`: esperimento separato con un modello locale (Ollama).
+* `agente/palestra.js`, `notte.js`, `strategie.js`: allenamento; `giocatore.js` è la persona finta seguita dal compagno. `agente/simula.js`: prova su una copia di un mondo.
+* `agente/index.js`, `llm.js`, `abilita.js`, `libreria.js`, `squadra.js`, `allena.js`: esperimento separato con un modello locale (Ollama).
 
 ## Regole
 
@@ -39,6 +39,7 @@ Bot Minecraft (Node.js, ESM, mineflayer + mineflayer-pathfinder) per Minecraft J
 * A mezz'aria si scava 5 volte più piano. Uno scavo interrotto dal server può restare in attesa per sempre: `bot.dig` ha un limite di tempo.
 * Ogni `createWorker` registra dei riflessi (`hook`): chiamare `dispose()` prima di crearne un altro.
 * Il pathfinder controlla quanto è alto un salto, non dove si atterra: vedi `getLandingBlock` per le stalagmiti.
+* Ogni ciclo di un bot deve aspettare almeno un tick a giro: un'azione che finisce subito, ripetuta senza pause, blocca tutto il processo senza dare errori.
 * Senza piccone le tappe del ritorno falliscono: per questo il minatore si fabbrica i picconi e ha il teletrasporto di riserva (`warp`).
 * Un piano che dipende da cosa ha in mano il bot può cambiare idea all'infinito: gli spareggi vanno decisi sul nome.
 * Blocchi piazzati subito dopo aver cambiato oggetto in mano possono essere rifiutati: attendere qualche tick.

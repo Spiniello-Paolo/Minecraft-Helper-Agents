@@ -1,0 +1,210 @@
+[
+  {
+    "id": 1,
+    "genes": {
+      "vicino": 3,
+      "lontano": 12,
+      "aiuto": 9,
+      "soccorso": 12,
+      "ritirata": 4,
+      "mangia": 15,
+      "ritmo": 12,
+      "folla": 5,
+      "respiro": 6
+    },
+    "tries": 1,
+    "sum": -49.73000639307658,
+    "scores": [
+      -49.73
+    ],
+    "parent": null
+  },
+  {
+    "id": 2,
+    "genes": {
+      "vicino": 4,
+      "lontano": 12,
+      "aiuto": 16,
+      "soccorso": 4,
+      "ritirata": 4,
+      "mangia": 15,
+      "ritmo": 12,
+      "folla": 8,
+      "respiro": 6
+    },
+    "tries": 1,
+    "sum": -26.2300009727478,
+    "scores": [
+      -26.23
+    ],
+    "parent": 1
+  },
+  {
+    "id": 3,
+    "genes": {
+      "vicino": 4,
+      "lontano": 12,
+      "aiuto": 9,
+      "soccorso": 12,
+      "ritirata": 3,
+      "mangia": 15,
+      "ritmo": 12,
+      "folla": 5,
+      "respiro": 6
+    },
+    "tries": 3,
+    "sum": 163.6728989601135,
+    "scores": [
+      64.09,
+      49,
+      50.58
+    ],
+    "parent": 1
+  },
+  {
+    "id": 4,
+    "genes": {
+      "vicino": 2,
+      "lontano": 12,
+      "aiuto": 9,
+      "soccorso": 10,
+      "ritirata": 3,
+      "mangia": 15,
+      "ritmo": 11,
+      "folla": 5,
+      "respiro": 7
+    },
+    "tries": 3,
+    "sum": 67.85599918365479,
+    "scores": [
+      29.08,
+      31.6,
+      7.18
+    ],
+    "parent": 1
+  },
+  {
+    "id": 5,
+    "genes": {
+      "vicino": 4,
+      "lontano": 12,
+      "aiuto": 5,
+      "soccorso": 10,
+      "ritirata": 5,
+      "mangia": 15,
+      "ritmo": 12,
+      "folla": 5,
+      "respiro": 6
+    },
+    "tries": 2,
+    "sum": -1.006001400947575,
+    "scores": [
+      27.76,
+      -28.77
+    ],
+    "parent": 1
+  },
+  {
+    "id": 6,
+    "genes": {
+      "vicino": 3,
+      "lontano": 12,
+      "aiuto": 9,
+      "soccorso": 12,
+      "ritirata": 2,
+      "mangia": 15,
+      "ritmo": 9,
+      "folla": 5,
+      "respiro": 7
+    },
+    "tries": 2,
+    "sum": 28.303181171417236,
+    "scores": [
+      26.8,
+      1.5
+    ],
+    "parent": 4
+  },
+  {
+    "id": 7,
+    "genes": {
+      "vicino": 5,
+      "lontano": 12,
+      "aiuto": 9,
+      "soccorso": 12,
+      "ritirata": 2,
+      "mangia": 15,
+      "ritmo": 12,
+      "folla": 5,
+      "respiro": 5
+    },
+    "tries": 1,
+    "sum": -19.92200002670288,
+    "scores": [
+      -19.92
+    ],
+    "parent": 3
+  },
+  {
+    "id": 8,
+    "genes": {
+      "vicino": 3,
+      "lontano": 12,
+      "aiuto": 8,
+      "soccorso": 8,
+      "ritirata": 3,
+      "mangia": 15,
+      "ritmo": 11,
+      "folla": 4,
+      "respiro": 5
+    },
+    "tries": 3,
+    "sum": 132.5735873699188,
+    "scores": [
+      52.52,
+      34.07,
+      45.99
+    ],
+    "parent": 3
+  },
+  {
+    "id": 9,
+    "genes": {
+      "vicino": 5,
+      "lontano": 13,
+      "aiuto": 10,
+      "soccorso": 10,
+      "ritirata": 3,
+      "mangia": 16,
+      "ritmo": 12,
+      "folla": 6,
+      "respiro": 6
+    },
+    "tries": 1,
+    "sum": 12.72599878311157,
+    "scores": [
+      12.73
+    ],
+    "parent": 3
+  },
+  {
+    "id": 10,
+    "genes": {
+      "vicino": 4,
+      "lontano": 12,
+      "aiuto": 9,
+      "soccorso": 12,
+      "ritirata": 3,
+      "mangia": 15,
+      "ritmo": 12,
+      "folla": 6,
+      "respiro": 6
+    },
+    "tries": 1,
+    "sum": -22.60310068130493,
+    "scores": [
+      -22.6
+    ],
+    "parent": 3
+  }
+]

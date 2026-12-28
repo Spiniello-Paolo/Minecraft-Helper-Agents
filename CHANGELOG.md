@@ -1,5 +1,14 @@
 # Novità
 
+## 0.2.1
+
+- Nuove strategie: guardia allenata attorno a una casa vera senza torce, e prima strategia allenata per il compagno
+- Tutti i bot: fermi sott'acqua con poca aria nuotano verso l'alto invece di annegare
+- Guardia: controlla di avere davvero addosso armatura e spada dopo averle prese dalla cassa, e se mancano riprova
+- Compagno: con la folla addosso e nessuna via libera non può più bloccare il programma
+- Allenamento: il giocatore finto non si incanta più davanti a un mostro lontano, e una palestra ferma viene riavviata da sola
+- Allenamento: ondate regolabili (`ONDA`), stesse persone per ogni strategia del compagno, prove senza armatura scartate, uccisioni contate nella prova giusta
+
 ## 0.2.0
 
 - Minatore: butta in galleria il pietrisco in eccesso, tenendone un po' per tappare la lava, così non riempie le casse

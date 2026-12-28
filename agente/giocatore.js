@@ -93,7 +93,7 @@ export function createPlayer(bot, character) {
         try {
           if (bot.health <= 0 || !bot.entity) { await new Promise(r => setTimeout(r, 300)); continue; }
           const e = mob(c.caccia);
-          if (e) { await fight(e); continue; }
+          if (e) { await fight(e); await sleep(1); continue; } // almeno un tick: se il mostro è già lontano finisce subito e il ciclo girerebbe a vuoto
           await eat();
           if (Math.random() < c.pausa) { // si guarda attorno
             for (let i = 0, n = 1 + Math.random() * 5; i < n && !stop && !mob(c.caccia); i++) { await bot.look(Math.random() * 2 * Math.PI, Math.random() - 0.5, false); await sleep(12); }

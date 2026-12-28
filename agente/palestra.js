@@ -326,7 +326,7 @@ function realHouse(k) {
   }, async locate(bot) {
     cmd(`effect give ${bot.username} minecraft:resistance 10 4 true`);
     cmd(`tp ${bot.username} ${post.x}.5 ${post.y + 1} ${post.z}.5`);
-    for (let i = 0; i < 40 && !(bot.entity.position.distanceTo(post) < 12 && bot.blockAt(post.offset(12, 0, 12)) && bot.blockAt(post.offset(-12, 0, -12))); i++) await sleep(250);
+    for (let i = 0; i < 160 && !(bot.entity.position.distanceTo(post) < 12 && bot.blockAt(post.offset(12, 0, 12)) && bot.blockAt(post.offset(-12, 0, -12))); i++) await sleep(250);
     await sleep(1000);
     const open = q => [0, 1].every(d => bot.blockAt(q.offset(0, d, 0))?.boundingBox === 'empty' && !/water|lava/.test(bot.blockAt(q.offset(0, d, 0)).name)) && bot.blockAt(q.offset(0, -1, 0))?.boundingBox === 'block';
     const cells = [];
@@ -355,6 +355,7 @@ function connect(name) {
   });
 }
 
+const CROWD = Number(process.env.ONDA || 2); // quanto sono folte le ondate
 // Ondate sempre più grandi, da tutti i lati, uguali per ogni squadra (i mostri non aumentano se aggiungi una guardia): la forza della squadra si vede da quanto resiste
 function waves(p, active, bot = null, tag = 'onda', tally = { n: 0 }) {
   // Il terreno sotto gli alberi: altrimenti i mostri nascerebbero in cima ai tronchi
@@ -365,7 +366,7 @@ function waves(p, active, bot = null, tag = 'onda', tally = { n: 0 }) {
   return (async () => {
     while (active()) {
       n++;
-      for (let i = 0; i < Math.min(8, 1 + Math.floor(n * 0.7)) * 2; i++) {
+      for (let i = 0; i < Math.min(8, 1 + Math.floor(n * 0.7)) * CROWD; i++) {
         const a = Math.random() * 2 * Math.PI;
         tally.n++;
         const kind = kinds[(n + i) % kinds.length];
@@ -448,6 +449,9 @@ async function teamEpisode(bots, k) {
     const ms = LENGTH.guardia;
     const start = Date.now();
     const timer = setTimeout(() => workers.forEach(w => w.stop('tempo scaduto')), ms + 5000);
+    // Senza armatura la prova non dice niente sulla strategia: si butta
+    let bare = false;
+    setTimeout(() => { if (!done && bots.some(b => b.health > 0 && !b.gone && !b.inventory.slots[6])) { bare = true; workers.forEach(w => w.stop('tempo scaduto')); } }, 25_000);
     const tally = { n: 0 };
     waves(post, () => !done && !closing, bots[0], `onda${k}`, tally);
     const lived = await Promise.all(workers.map(async (w, i) => {
@@ -468,6 +472,7 @@ async function teamEpisode(bots, k) {
     }));
     done = true;
     clearTimeout(timer);
+    if (bare) throw new Error('attrezzatura non presa');
     if (bots.some(b => b.gone) || (error && !/^(morto|tempo scaduto|cambio)$/.test(error))) throw new Error(error || 'disconnesso');
     const kills = [];
     for (const b of bots) { const n = await killCount(b.username); kills.push(n - (b.killsBefore || 0)); b.killsBefore = n; }
@@ -501,6 +506,9 @@ async function teamEpisode(bots, k) {
 // Il compagno segue una persona su terreno naturale, ogni volta in un posto diverso, di giorno o di notte.
 // who = nome di un giocatore vero (solo in "mostra"); altrimenti entra il giocatore finto
 const people = [];
+// Ogni strategia incontra le stesse persone nello stesso ordine: seguire chi scava è molto più difficile che seguire chi corre
+const meetings = new Map();
+const met = id => { const n = meetings.get(id) || 0; meetings.set(id, n + 1); return n; };
 async function companionEpisode(bot, k, who = null, wanted = '') {
   const { id, genes } = await pick('compagno', k);
   const all = { ...strategies.best('guardia'), ...genes };
@@ -541,7 +549,7 @@ async function companionEpisode(bot, k, who = null, wanted = '') {
     const start = Date.now();
     let act = null, character = '';
     if (fake) {
-      character = CHARACTERS[wanted] ? wanted : process.env.CARATTERI?.split(',')[k] || kinds[Math.floor(Math.random() * kinds.length)];
+      character = CHARACTERS[wanted] ? wanted : process.env.CARATTERI?.split(',')[k] || kinds[met(id) % kinds.length];
       act = createPlayer(fake, character);
       let hp = 20;
       const onHealth = () => { if (fake.health < hp) track.danni += hp - fake.health; hp = fake.health; };
@@ -729,11 +737,16 @@ function chestContent(bot, p) {
 }
 
 if (!squad) cmd('scoreboard objectives add uccisi minecraft.custom:minecraft.mob_kills');
-function killCount(name) {
+// Se la risposta si perde richiede: uno zero finto sposterebbe le uccisioni alla prova dopo
+async function killCount(name) {
+  for (let i = 0; i < 3; i++) { const n = await askKills(name); if (n !== null) return n; }
+  return 0;
+}
+function askKills(name) {
   return new Promise(resolve => {
     const w = l => { const m = l.match(new RegExp(`${name} has (\\d+) \\[uccisi\\]`)); if (m) { end(Number(m[1])); } else if (l.includes(`Can't get value of uccisi for ${name}`)) end(0); };
     const end = v => { watchers.delete(w); clearTimeout(t); resolve(v); };
-    const t = setTimeout(() => end(0), 5000);
+    const t = setTimeout(() => end(null), 5000);
     watchers.add(w);
     cmd(`scoreboard players get ${name} uccisi`);
   });
