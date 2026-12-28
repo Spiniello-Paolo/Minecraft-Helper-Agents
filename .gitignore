@@ -1,0 +1,29 @@
+node_modules/
+# copia del codice di mineflayer (progetto di altri: arriva già con npm install)
+mineflayer-master/
+
+# dati locali: registri, chat, posizioni nel mondo
+agente/dati/*
+!agente/dati/mestieri/
+agente/dati/mestieri/*
+# le strategie imparate dai bot sì
+!agente/dati/mestieri/strategie-*.json
+
+# mondi e server
+server-bot/
+*.jar
+*.mca
+*.log
+.env
+.claude/
+
+# solo su questo PC: contesto personale, appunti, strumenti di prova
+locale/
+opencode.json
+DA-VEDERE.md
+
+# primi esperimenti, non servono ai bot
+bot.js
+botReteNeurale.js
+multi_agent_evolution.js
+best_brains.json

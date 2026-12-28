@@ -1,0 +1,636 @@
+[
+  {
+    "id": 29,
+    "genes": {
+      "quota": -30,
+      "ramo": 12,
+      "passo": 7,
+      "vista": 7,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 8,
+    "sum": 47.13333333333334,
+    "scores": [
+      6.46,
+      4.48,
+      4.45,
+      8.61,
+      6.42,
+      4.99,
+      3.9,
+      7.83
+    ],
+    "parent": 17
+  },
+  {
+    "id": 17,
+    "genes": {
+      "quota": -30,
+      "ramo": 8,
+      "passo": 7,
+      "vista": 8,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 8,
+    "sum": 50.88999999999999,
+    "scores": [
+      6.32,
+      8.81,
+      4.75,
+      7.79,
+      8.73,
+      4.99,
+      5.24,
+      4.25
+    ],
+    "parent": 2
+  },
+  {
+    "id": 2,
+    "genes": {
+      "quota": -30,
+      "ramo": 6,
+      "passo": 7,
+      "vista": 8,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 7,
+    "sum": 40.943333333333335,
+    "scores": [
+      6.27,
+      4.27,
+      8.34,
+      8.88,
+      4.86,
+      4.57,
+      3.74
+    ],
+    "parent": null
+  },
+  {
+    "id": 21,
+    "genes": {
+      "quota": -30,
+      "ramo": 10,
+      "passo": 7,
+      "vista": 7,
+      "valoreMinimo": 0.5,
+      "bottino": 150
+    },
+    "tries": 2,
+    "sum": 5.006666666666666,
+    "scores": [
+      5.01,
+      0
+    ],
+    "parent": 2
+  },
+  {
+    "id": 4,
+    "genes": {
+      "quota": -30,
+      "ramo": 6,
+      "passo": 7,
+      "vista": 10,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 8,
+    "sum": 48.84666666666667,
+    "scores": [
+      6.51,
+      6.2,
+      4.3,
+      5.42,
+      6.93,
+      4.83,
+      7.89,
+      6.77
+    ],
+    "parent": null
+  },
+  {
+    "id": 24,
+    "genes": {
+      "quota": -33,
+      "ramo": 6,
+      "passo": 6,
+      "vista": 10,
+      "valoreMinimo": 0,
+      "bottino": 160
+    },
+    "tries": 9,
+    "sum": 50.646666666666654,
+    "scores": [
+      8.46,
+      4.68,
+      4.45,
+      8.48,
+      4.83,
+      7.89,
+      5.34,
+      3.06,
+      3.46
+    ],
+    "parent": 4
+  },
+  {
+    "id": 28,
+    "genes": {
+      "quota": -39,
+      "ramo": 6,
+      "passo": 7,
+      "vista": 8,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 1,
+    "sum": 3.3800000000000003,
+    "scores": [
+      3.38
+    ],
+    "parent": 2
+  },
+  {
+    "id": 31,
+    "genes": {
+      "quota": -39,
+      "ramo": 6,
+      "passo": 7,
+      "vista": 8,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 1,
+    "sum": 6.386666666666667,
+    "scores": [
+      6.39
+    ],
+    "parent": 2
+  },
+  {
+    "id": 19,
+    "genes": {
+      "quota": -46,
+      "ramo": 8,
+      "passo": 7,
+      "vista": 10,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 1,
+    "sum": 3.3766666666666665,
+    "scores": [
+      3.38
+    ],
+    "parent": 4
+  },
+  {
+    "id": 20,
+    "genes": {
+      "quota": -30,
+      "ramo": 6,
+      "passo": 6,
+      "vista": 10,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 9,
+    "sum": 47.39333333333333,
+    "scores": [
+      6.06,
+      6.44,
+      5.23,
+      5.22,
+      6.75,
+      6.03,
+      7.55,
+      0,
+      4.11
+    ],
+    "parent": 4
+  },
+  {
+    "id": 32,
+    "genes": {
+      "quota": -30,
+      "ramo": 12,
+      "passo": 7,
+      "vista": 6,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 4,
+    "sum": 25.366666666666667,
+    "scores": [
+      8.72,
+      0,
+      8.88,
+      7.76
+    ],
+    "parent": 29
+  },
+  {
+    "id": 33,
+    "genes": {
+      "quota": -36,
+      "ramo": 12,
+      "passo": 6,
+      "vista": 6,
+      "valoreMinimo": 0.5,
+      "bottino": 130
+    },
+    "tries": 1,
+    "sum": 8.05,
+    "scores": [
+      8.05
+    ],
+    "parent": 29
+  },
+  {
+    "id": 34,
+    "genes": {
+      "quota": -30,
+      "ramo": 10,
+      "passo": 7,
+      "vista": 11,
+      "valoreMinimo": 0,
+      "bottino": 170
+    },
+    "tries": 1,
+    "sum": 4.306666666666667,
+    "scores": [
+      4.31
+    ],
+    "parent": 17
+  },
+  {
+    "id": 35,
+    "genes": {
+      "quota": -30,
+      "ramo": 8,
+      "passo": 7,
+      "vista": 5,
+      "valoreMinimo": 0,
+      "bottino": 160
+    },
+    "tries": 1,
+    "sum": 1.55,
+    "scores": [
+      1.55
+    ],
+    "parent": 17
+  },
+  {
+    "id": 36,
+    "genes": {
+      "quota": -58,
+      "ramo": 12,
+      "passo": 7,
+      "vista": 6,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 1,
+    "sum": 4.296666666666667,
+    "scores": [
+      4.3
+    ],
+    "parent": 32
+  },
+  {
+    "id": 37,
+    "genes": {
+      "quota": -43,
+      "ramo": 12,
+      "passo": 7,
+      "vista": 7,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 1,
+    "sum": 4.706666666666666,
+    "scores": [
+      4.71
+    ],
+    "parent": 32
+  },
+  {
+    "id": 38,
+    "genes": {
+      "quota": -39,
+      "ramo": 10,
+      "passo": 7,
+      "vista": 8,
+      "valoreMinimo": 0,
+      "bottino": 130
+    },
+    "tries": 1,
+    "sum": 4.056666666666667,
+    "scores": [
+      4.06
+    ],
+    "parent": 32
+  },
+  {
+    "id": 39,
+    "genes": {
+      "quota": -30,
+      "ramo": 14,
+      "passo": 7,
+      "vista": 6,
+      "valoreMinimo": 0,
+      "bottino": 140
+    },
+    "tries": 1,
+    "sum": 0,
+    "scores": [
+      0
+    ],
+    "parent": 32
+  },
+  {
+    "id": 40,
+    "genes": {
+      "quota": -14,
+      "ramo": 6,
+      "passo": 5,
+      "vista": 10,
+      "valoreMinimo": 0,
+      "bottino": 160
+    },
+    "tries": 6,
+    "sum": 35.95166666666667,
+    "scores": [
+      5.92,
+      4.84,
+      4.12,
+      5.4,
+      8.09,
+      7.59
+    ],
+    "parent": 24
+  },
+  {
+    "id": 41,
+    "genes": {
+      "quota": -33,
+      "ramo": 6,
+      "passo": 7,
+      "vista": 10,
+      "valoreMinimo": 0,
+      "bottino": 140
+    },
+    "tries": 5,
+    "sum": 38.946666666666665,
+    "scores": [
+      8.72,
+      9,
+      6.78,
+      6.34,
+      8.11
+    ],
+    "parent": 24
+  },
+  {
+    "id": 42,
+    "genes": {
+      "quota": -30,
+      "ramo": 6,
+      "passo": 6,
+      "vista": 11,
+      "valoreMinimo": 0,
+      "bottino": 60
+    },
+    "tries": 5,
+    "sum": 28.506666666666668,
+    "scores": [
+      6.43,
+      6.85,
+      6.72,
+      6.05,
+      2.46
+    ],
+    "parent": 20
+  },
+  {
+    "id": 43,
+    "genes": {
+      "quota": -30,
+      "ramo": 6,
+      "passo": 7,
+      "vista": 7,
+      "valoreMinimo": 0.5,
+      "bottino": 130
+    },
+    "tries": 1,
+    "sum": 0,
+    "scores": [
+      0
+    ],
+    "parent": 20
+  },
+  {
+    "id": 44,
+    "genes": {
+      "quota": -33,
+      "ramo": 6,
+      "passo": 5,
+      "vista": 12,
+      "valoreMinimo": 0,
+      "bottino": 180
+    },
+    "tries": 5,
+    "sum": 35.35,
+    "scores": [
+      5.59,
+      7.78,
+      7.86,
+      3.39,
+      10.72
+    ],
+    "parent": 24
+  },
+  {
+    "id": 45,
+    "genes": {
+      "quota": -37,
+      "ramo": 6,
+      "passo": 5,
+      "vista": 10,
+      "valoreMinimo": 0,
+      "bottino": 160
+    },
+    "tries": 1,
+    "sum": 7.213333333333334,
+    "scores": [
+      7.21
+    ],
+    "parent": 40
+  },
+  {
+    "id": 46,
+    "genes": {
+      "quota": -23,
+      "ramo": 6,
+      "passo": 7,
+      "vista": 10,
+      "valoreMinimo": 0,
+      "bottino": 140
+    },
+    "tries": 6,
+    "sum": 39.300000000000004,
+    "scores": [
+      8.39,
+      7.62,
+      6.65,
+      5.82,
+      5.19,
+      5.63
+    ],
+    "parent": 4
+  },
+  {
+    "id": 47,
+    "genes": {
+      "quota": 24,
+      "ramo": 6,
+      "passo": 5,
+      "vista": 10,
+      "valoreMinimo": 0.5,
+      "bottino": 150
+    },
+    "tries": 5,
+    "sum": 25.855,
+    "scores": [
+      6.64,
+      4.67,
+      8.06,
+      5.4,
+      1.09
+    ],
+    "parent": 40
+  },
+  {
+    "id": 48,
+    "genes": {
+      "quota": -47,
+      "ramo": 6,
+      "passo": 7,
+      "vista": 10,
+      "valoreMinimo": 1,
+      "bottino": 130
+    },
+    "tries": 1,
+    "sum": 4.566666666666666,
+    "scores": [
+      4.57
+    ],
+    "parent": 4
+  },
+  {
+    "id": 49,
+    "genes": {
+      "quota": -23,
+      "ramo": 10,
+      "passo": 7,
+      "vista": 13,
+      "valoreMinimo": 0.5,
+      "bottino": 140
+    },
+    "tries": 1,
+    "sum": 5.71,
+    "scores": [
+      5.71
+    ],
+    "parent": 46
+  },
+  {
+    "id": 50,
+    "genes": {
+      "quota": -30,
+      "ramo": 6,
+      "passo": 6,
+      "vista": 13,
+      "valoreMinimo": 0,
+      "bottino": 90
+    },
+    "tries": 1,
+    "sum": 7.086666666666667,
+    "scores": [
+      7.09
+    ],
+    "parent": 42
+  },
+  {
+    "id": 51,
+    "genes": {
+      "quota": -23,
+      "ramo": 6,
+      "passo": 7,
+      "vista": 10,
+      "valoreMinimo": 0,
+      "bottino": 140
+    },
+    "tries": 1,
+    "sum": 4.88,
+    "scores": [
+      4.88
+    ],
+    "parent": 46
+  },
+  {
+    "id": 52,
+    "genes": {
+      "quota": -1,
+      "ramo": 6,
+      "passo": 5,
+      "vista": 10,
+      "valoreMinimo": 1,
+      "bottino": 150
+    },
+    "tries": 1,
+    "sum": 7.866666666666666,
+    "scores": [
+      7.87
+    ],
+    "parent": 47
+  },
+  {
+    "id": 53,
+    "genes": {
+      "quota": -18,
+      "ramo": 6,
+      "passo": 6,
+      "vista": 10,
+      "valoreMinimo": 0,
+      "bottino": 140
+    },
+    "tries": 1,
+    "sum": 6.2733333333333325,
+    "scores": [
+      6.27
+    ],
+    "parent": 46
+  },
+  {
+    "id": 54,
+    "genes": {
+      "quota": 5,
+      "ramo": 6,
+      "passo": 5,
+      "vista": 5,
+      "valoreMinimo": 0.5,
+      "bottino": 150
+    },
+    "tries": 1,
+    "sum": 6.805000000000001,
+    "scores": [
+      6.81
+    ],
+    "parent": 47
+  }
+]

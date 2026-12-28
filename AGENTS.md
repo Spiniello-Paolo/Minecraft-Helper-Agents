@@ -1,0 +1,44 @@
+# Istruzioni per chi modifica questo progetto
+
+Bot Minecraft (Node.js, ESM, mineflayer + mineflayer-pathfinder) per Minecraft Java 1.21.11. Codice, commenti e messaggi sono in italiano semplice; i nomi delle funzioni in inglese.
+
+## Dove sta cosa
+
+* `agente/centrale.js`: legge la chat dal registro del gioco e avvia un processo `lavora.js` per ogni bot chiamato.
+* `agente/lavora.js`: un bot nel mondo vero. Ordini, teletrasporto e rinascita, morti, uscita, conteggi per gli aggiornamenti.
+* `agente/ruoli.js`: `createWorker(bot, opzioni)` con tutti i mestieri: `mine`, `farm`, `tidyUp`, `guard`, `companion`. `KIT` = attrezzatura per mestiere.
+* `agente/magazzino.js`: piano del magazziniere, senza dipendenze dal gioco. È coperto dai test.
+* `agente/resoconto.js`: testo degli aggiornamenti.
+* `agente/palestra.js`, `notte.js`, `strategie.js`: allenamento. `agente/simula.js`: prova su una copia di un mondo.
+* `agente/index.js`, `giocatore.js`, `llm.js`, `abilita.js`, `libreria.js`, `squadra.js`, `allena.js`: esperimento separato con un modello locale (Ollama).
+
+## Regole
+
+* Tutto gratuito e locale: nessun servizio a pagamento.
+* I bot non partono mai da soli: solo con un ordine in chat.
+* Mai allenare o provare in un mondo vero: usare `npm run simula`, che lavora su una copia.
+* Prima di uscire un bot posa tutto nella sua cassa. Dopo una morte riparte dal suo posto.
+* Ogni mestiere nuovo ha un resoconto in `resoconto.js` e una riga nel README.
+* In un mondo vero un bot raccoglie e agisce subito: le soglie ottimizzate in allenamento da fuori sembrano guasti.
+
+## Verifiche
+
+`npm test` e `node --check` sul file modificato. Il codice nuovo si carica facendo uscire e rientrare il bot (`X esci`, `X torna`); `centrale.js` va riavviata solo se cambia lei o l'elenco dei mestieri.
+
+## Trappole già incontrate
+
+* Con una cassa aperta `bot.inventory` non si aggiorna: contare da sé gli oggetti presi.
+* `/data get` e la posizione a video sono più affidabili di quello che dice il bot quando sembra bloccato.
+* Nei dati della 1.21.11 i minerali hanno un materiale sbagliato: `createWorker` lo corregge, altrimenti lo scavo dura 6 volte tanto.
+* A mezz'aria si scava 5 volte più piano. Uno scavo interrotto dal server può restare in attesa per sempre: `bot.dig` ha un limite di tempo.
+* Ogni `createWorker` registra dei riflessi (`hook`): chiamare `dispose()` prima di crearne un altro.
+* Il pathfinder controlla quanto è alto un salto, non dove si atterra: vedi `getLandingBlock` per le stalagmiti.
+* Senza piccone le tappe del ritorno falliscono: per questo il minatore si fabbrica i picconi e ha il teletrasporto di riserva (`warp`).
+* Un piano che dipende da cosa ha in mano il bot può cambiare idea all'infinito: gli spareggi vanno decisi sul nome.
+* Blocchi piazzati subito dopo aver cambiato oggetto in mano possono essere rifiutati: attendere qualche tick.
+* Il server a volte espelle un bot con `chat\_validation\_failed`: rientra da solo dopo 10 secondi. Meno messaggi, meno espulsioni.
+
+## Rami e versioni
+
+`main` funziona sempre. Una modifica = un ramo breve (`minatore/…`, `fix/…`), poi si unisce in `main`. Versioni `0.x.0` per le novità e `0.x.y` per le correzioni: aggiornare `CHANGELOG.md`, poi `npm version minor` (o `patch`) e `git push --follow-tags`.
+

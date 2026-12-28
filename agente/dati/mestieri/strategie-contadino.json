@@ -1,0 +1,306 @@
+[
+  {
+    "id": 2,
+    "genes": {
+      "raggio": 5,
+      "attesa": 10,
+      "riserva": 28,
+      "zappa": 22,
+      "minimoMaturi": 1,
+      "zucche": 2,
+      "alterna": 1
+    },
+    "tries": 1,
+    "sum": 17.93,
+    "scores": [
+      17.93
+    ],
+    "parent": null
+  },
+  {
+    "id": 5,
+    "genes": {
+      "raggio": 5,
+      "attesa": 10,
+      "riserva": 36,
+      "zappa": 22,
+      "minimoMaturi": 1,
+      "zucche": 1,
+      "alterna": 1
+    },
+    "tries": 3,
+    "sum": 133.62,
+    "scores": [
+      41.8,
+      45.05,
+      46.77
+    ],
+    "parent": null
+  },
+  {
+    "id": 1,
+    "genes": {
+      "raggio": 5,
+      "attesa": 4,
+      "riserva": 36,
+      "zappa": 20,
+      "minimoMaturi": 8,
+      "zucche": 1,
+      "alterna": 0
+    },
+    "tries": 2,
+    "sum": 66.975,
+    "scores": [
+      32.31,
+      34.66
+    ],
+    "parent": null
+  },
+  {
+    "id": 6,
+    "genes": {
+      "raggio": 5,
+      "attesa": 2,
+      "riserva": 44,
+      "zappa": 20,
+      "minimoMaturi": 8,
+      "zucche": 1,
+      "alterna": 1
+    },
+    "tries": 5,
+    "sum": 259.86999999999995,
+    "scores": [
+      49.13,
+      53.11,
+      52.24,
+      53.17,
+      52.22
+    ],
+    "parent": 1
+  },
+  {
+    "id": 9,
+    "genes": {
+      "raggio": 5,
+      "attesa": 8,
+      "riserva": 32,
+      "zappa": 22,
+      "minimoMaturi": 1,
+      "zucche": 2,
+      "alterna": 1
+    },
+    "tries": 1,
+    "sum": 33.275,
+    "scores": [
+      33.27
+    ],
+    "parent": 2
+  },
+  {
+    "id": 10,
+    "genes": {
+      "raggio": 4,
+      "attesa": 10,
+      "riserva": 28,
+      "zappa": 24,
+      "minimoMaturi": 1,
+      "zucche": 2,
+      "alterna": 1
+    },
+    "tries": 1,
+    "sum": 16.84,
+    "scores": [
+      16.84
+    ],
+    "parent": 2
+  },
+  {
+    "id": 11,
+    "genes": {
+      "raggio": 5,
+      "attesa": 10,
+      "riserva": 36,
+      "zappa": 20,
+      "minimoMaturi": 1,
+      "zucche": 1,
+      "alterna": 0
+    },
+    "tries": 1,
+    "sum": 28.98,
+    "scores": [
+      28.98
+    ],
+    "parent": 5
+  },
+  {
+    "id": 12,
+    "genes": {
+      "raggio": 5,
+      "attesa": 2,
+      "riserva": 64,
+      "zappa": 16,
+      "minimoMaturi": 7,
+      "zucche": 1,
+      "alterna": 1
+    },
+    "tries": 4,
+    "sum": 196.43,
+    "scores": [
+      51.97,
+      39.52,
+      51.66,
+      53.29
+    ],
+    "parent": 6
+  },
+  {
+    "id": 13,
+    "genes": {
+      "raggio": 5,
+      "attesa": 10,
+      "riserva": 44,
+      "zappa": 24,
+      "minimoMaturi": 1,
+      "zucche": 1,
+      "alterna": 1
+    },
+    "tries": 3,
+    "sum": 142.615,
+    "scores": [
+      46.82,
+      47.42,
+      48.37
+    ],
+    "parent": 5
+  },
+  {
+    "id": 14,
+    "genes": {
+      "raggio": 5,
+      "attesa": 2,
+      "riserva": 40,
+      "zappa": 24,
+      "minimoMaturi": 8,
+      "zucche": 0,
+      "alterna": 0
+    },
+    "tries": 1,
+    "sum": 28.525,
+    "scores": [
+      28.52
+    ],
+    "parent": 6
+  },
+  {
+    "id": 15,
+    "genes": {
+      "raggio": 5,
+      "attesa": 10,
+      "riserva": 56,
+      "zappa": 22,
+      "minimoMaturi": 1,
+      "zucche": 1,
+      "alterna": 1
+    },
+    "tries": 1,
+    "sum": 47.959999999999994,
+    "scores": [
+      47.96
+    ],
+    "parent": 13
+  },
+  {
+    "id": 16,
+    "genes": {
+      "raggio": 5,
+      "attesa": 2,
+      "riserva": 64,
+      "zappa": 16,
+      "minimoMaturi": 7,
+      "zucche": 0,
+      "alterna": 1
+    },
+    "tries": 5,
+    "sum": 260.1,
+    "scores": [
+      55.08,
+      51,
+      48.65,
+      53.08,
+      52.3
+    ],
+    "parent": 12
+  },
+  {
+    "id": 17,
+    "genes": {
+      "raggio": 4,
+      "attesa": 2,
+      "riserva": 64,
+      "zappa": 14,
+      "minimoMaturi": 6,
+      "zucche": 1,
+      "alterna": 1
+    },
+    "tries": 1,
+    "sum": 31.235000000000003,
+    "scores": [
+      31.24
+    ],
+    "parent": 12
+  },
+  {
+    "id": 18,
+    "genes": {
+      "raggio": 5,
+      "attesa": 2,
+      "riserva": 56,
+      "zappa": 18,
+      "minimoMaturi": 8,
+      "zucche": 0,
+      "alterna": 0
+    },
+    "tries": 1,
+    "sum": 27.525,
+    "scores": [
+      27.52
+    ],
+    "parent": 12
+  },
+  {
+    "id": 19,
+    "genes": {
+      "raggio": 5,
+      "attesa": 2,
+      "riserva": 64,
+      "zappa": 14,
+      "minimoMaturi": 7,
+      "zucche": 1,
+      "alterna": 1
+    },
+    "tries": 1,
+    "sum": 52.495000000000005,
+    "scores": [
+      52.5
+    ],
+    "parent": 12
+  },
+  {
+    "id": 20,
+    "genes": {
+      "raggio": 5,
+      "attesa": 2,
+      "riserva": 48,
+      "zappa": 20,
+      "minimoMaturi": 8,
+      "zucche": 2,
+      "alterna": 1
+    },
+    "tries": 1,
+    "sum": 22.220000000000002,
+    "scores": [
+      22.22
+    ],
+    "parent": 6
+  }
+]
