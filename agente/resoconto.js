@@ -1,9 +1,11 @@
 // L'aggiornamento periodico in chat: cosa ha fatto un bot dall'ultimo messaggio, e un avviso se qualcosa non va
 const NAMES = {
   wheat: 'grano', carrot: 'carote', potato: 'patate', beetroot: 'barbabietole', melon_slice: 'fette di anguria', melon: 'angurie', pumpkin: 'zucche', sugar_cane: 'canna da zucchero',
+  beef: 'manzo', porkchop: 'maiale', mutton: 'montone', chicken: 'pollo', rabbit: 'coniglio', leather: 'pelle', feather: 'piume', egg: 'uova', white_wool: 'lana',
   coal: 'carbone', raw_iron: 'ferro', raw_gold: 'oro', raw_copper: 'rame', diamond: 'diamanti', emerald: 'smeraldi', redstone: 'redstone', lapis_lazuli: 'lapislazzuli', quartz: 'quarzo'
 };
 const CROPS = /^(wheat|carrot|potato|beetroot|melon_slice|melon|pumpkin|sugar_cane)$/;
+const GOODS = /^(beef|porkchop|mutton|chicken|rabbit|leather|feather|\w*egg|\w+_wool)$/;
 const ORES = /^(coal|raw_\w+|diamond|emerald|redstone|lapis_lazuli|quartz)$/;
 export const fresh = () => ({ since: Date.now(), dug: 0, got: {}, kills: 0, deaths: 0, moved: 0, trouble: '' });
 const join = l => (l.length > 1 ? `${l.slice(0, -1).join(', ')} e ${l.at(-1)}` : l[0]);
@@ -24,7 +26,10 @@ export function report(role, t, state) {
     text = crops.length ? `ho raccolto ${join(crops)} ${span}` : `nessun raccolto ${span}`;
     if (t.meal) text += `, e fatto ${t.meal} farina d'ossa`;
   } else if (role === 'magazziniere') text = t.moved ? `ho spostato ${Math.ceil(t.moved)} pile ${span}` : `niente da riordinare ${span}`;
-  else text = `${t.kills} mostri morti vicino a me ${span}`;
+  else if (role === 'allevatore') {
+    const goods = listOf(t.got, GOODS);
+    text = `${t.born ? `${t.born} cuccioli nati` : 'nessun cucciolo nato'}${t.culled ? `, ${t.culled} animali macellati` : ''}${t.cooked ? `, ${t.cooked} pezzi di carne cotti` : ''}${goods.length ? `, raccolto ${join(goods)}` : ''} ${span}`;
+  } else text = `${t.kills} mostri morti vicino a me ${span}`;
   const alarms = [];
   if (t.deaths) alarms.push(`sono morto ${t.deaths} ${t.deaths > 1 ? 'volte' : 'volta'}${t.causes ? ` (${t.causes.join(', ')})` : ''}`);
   if (idle && min >= 5) alarms.push(role === 'minatore' ? 'non ho scavato niente' : 'controlla se il campo sta crescendo');

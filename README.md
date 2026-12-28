@@ -8,8 +8,9 @@ Chat orders, bot messages and code comments are in Italian. The table below expl
 
 | Bot | Chat name | What it does |
 |---|---|---|
-| **Miner** | `minatore` | Digs tunnels, collects and smelts ores, crafts its own pickaxes. Avoids lava lakes and stalagmites and remembers where it stopped |
-| **Farmer** | `contadino` | Harvests and replants a fenced field, balances the crops, uses the composter |
+| **Miner** | `minatore` | Digs tunnels, collects and smelts ores, crafts its own pickaxes, throws away excess stone debris. Avoids lava lakes and stalagmites and remembers where it stopped |
+| **Farmer** | `contadino` | Harvests and replants a fenced field, clears weeds and flowers, balances the crops, uses the composter |
+| **Breeder** | `allevatore` | Works inside a closed pen: feeds pairs so they breed, and when a species gets crowded butchers some adults. Never babies or named animals. Takes feed from the farmer's chests, cooks the meat in the smokers and furnaces it can reach from the pen, and sorts everything into the chests there |
 | **Storekeeper** | `magazziniere` | Tidies the chests of a room: one category per chest, stacks merged and sorted |
 | **Guard** | `guardia` | Defends a spot or a house from mobs, and recovers its gear after dying |
 | **Companion** | `compagno` | Follows a player, fights alongside them, places torches, warns about lava, creepers and ores |
@@ -50,11 +51,16 @@ Orders for a single bot:
 
 | Order | Effect |
 |---|---|
+| `minatore2 scava 120 40 45` | A second miner: same base and chests as the first, but it digs at that spot and teleports back and forth. `scava qui` uses your position. Any bot can have a second one this way: `guardia2`, `minatore3`... |
 | `minatore torna` | While digging: come back to base |
 | `guardia 120 70 45 5` | Defend a house about 10 blocks wide (5 on each side of the centre) |
 | `guardia attacca Name` / `guardia pace Name` | Add a player to its enemies / remove them |
-| `compagno segui` | Follow you |
+| `compagno torna` / `segui` | Go back to its spot, take its gear and come to you / follow you from where it is |
+| `guardia impara` / `impara no` / `impara si` | Show what it is learning while you play / turn it off / on |
+| `allevatore massimo 20` | How many animals of each species to keep at most (16 if not set). When adults reach it, it keeps half |
 | `magazziniere elenco` | List which category is in which chest |
+| `magazziniere giro add 120 40 45` / `giro remove 120 40 45` | Add a chest room to its round / remove it. `qui` instead of the coordinates uses your position |
+| `magazziniere giro start` / `giro stop` / `giro` | Tidy every room of the round, one after the other, again every 5 minutes / stop / list the rooms |
 
 ## Training
 
@@ -67,6 +73,8 @@ npm run simula -- x y z       guard and companion at night, on a copy of the las
 ```
 
 These need the official Minecraft server. Download it from [minecraft.net](https://www.minecraft.net/download/server), put `server.jar` in a `server-bot` folder inside `.minecraft` (on Windows `%APPDATA%\.minecraft\server-bot`), run it once and accept the EULA in `eula.txt`. To use another folder, set `SERVER_DIR`. You do not need this server just to use the bots.
+
+To train guards around your own house, close the game and run `notte` with the environment variable `CASA=1`. It uses the last place you sent a guard to, on a copy of the world with every torch removed.
 
 For `simula`, `x y z` is the spot to defend: pick one near a chest with a sword and armour. The original world is only read.
 

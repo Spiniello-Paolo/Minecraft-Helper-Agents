@@ -6,6 +6,11 @@ import { saveJson } from './salva.js';
 // gene: [minimo, massimo, passo, valore di partenza]
 export const GENES = {
   magazziniere: {}, // riordina le casse di casa: niente da imparare
+  allevatore: {
+    massimo: [4, 40, 1, 16],     // quanti animali per specie; lo decide chi gioca
+    tieni: [0.4, 0.7, 0.1, 0.5], // parte degli adulti che resta dopo aver macellato
+    pasti: [0, 6, 1, 3]          // bocconi a ogni cucciolo: cresce prima
+  },
   minatore: {
     quota: [-58, 40, 1, 14],     // altezza a cui scavare se non viene ordinata
     ramo: [6, 28, 2, 14],        // lunghezza delle gallerie laterali

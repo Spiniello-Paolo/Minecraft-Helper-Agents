@@ -2,7 +2,9 @@
 import pkg from 'mineflayer-pathfinder';
 import { Vec3 } from 'vec3';
 import { countItems, isHostile } from './percezione.js';
-import { planShelves, shelfOrder, isSorted } from './magazzino.js';
+import { COOKED, FUEL, planOvens, shelves as shelvesFor } from './cucina.js';
+import { DIET, KINDS, ONE, planHerd } from './stalla.js';
+import { planShelves, shelfOrder, isSorted, FLOWERS } from './magazzino.js';
 
 const { Movements, goals } = pkg;
 const TIERS = ['wooden', 'golden', 'leather', 'copper', 'chainmail', 'stone', 'iron', 'diamond', 'netherite'];
@@ -20,19 +22,23 @@ const CROP_VALUE = { wheat: 1, carrot: 0.5, potato: 0.5, beetroot: 1, pumpkin: 2
 const GOURD_SEEDS = /^(pumpkin|melon)_seeds$/;
 const STEM = /^(attached_)?(pumpkin|melon)_stem$/;
 const GOURD = /^(pumpkin|melon)$/;
-const WEED = /^(short_grass|tall_grass|fern|large_fern|bush|dead_bush|leaf_litter|short_dry_grass|tall_dry_grass|firefly_bush)$/; // erbacce: nel campo si tolgono; i fiori no, può averli messi il giocatore
+// Erbacce e fiori: nel campo si tolgono tutti, così ogni casella resta libera per le colture
+const WEED = new RegExp(`^(short_grass|tall_grass|fern|large_fern|bush|dead_bush|leaf_litter|short_dry_grass|tall_dry_grass|firefly_bush|${FLOWERS})$`);
+// Pietrisco e sassi da scavo: il minatore ne tiene un po' per tappare la lava e butta il resto
+const RUBBLE = /^(cobblestone|cobbled_deepslate|tuff|andesite|diorite|granite|netherrack)$/;
 export const worth = (inv, table) => Object.entries(inv).reduce((s, [k, n]) => s + (table[k] || 0) * n, 0);
 
 const GEAR = [[/_sword$/, 1], ['shield', 1], ...ARMOR.map(([re]) => [re, 1]), [MEAL, 64]];
 const FIELDS = Number(process.env.CAMPI || 1); // quanti campi: di norma cura solo il recinto che ha, CAMPI=3 lo lascia allargarsi
 export const KIT = {
   minatore: [[/_pickaxe$/, 2], [/_door$/, 4], ['torch', 32], ['water_bucket', 1], [/^(cobblestone|dirt)$/, 32], ...GEAR],
-  contadino: [[/_hoe$/, 2], ['water_bucket', FIELDS > 1 ? 2 : 1], ['bucket', FIELDS > 1 ? 2 : 0], [/_fence$/, 40], [/_fence_gate$/, 1], [/_shovel$/, 1], ['dirt', 32], ['wheat_seeds', 64], [/^(carrot|potato|beetroot_seeds)$/, 64], [GOURD_SEEDS, 16], [/_axe$/, 1], ['torch', 16], ...GEAR.slice(0, -1), ['bone_meal', 64], ['composter', 1], [MEAL, 64]],
+  contadino: [[/_hoe$/, 2], ['water_bucket', FIELDS > 1 ? 2 : 1], ['bucket', FIELDS > 1 ? 2 : 0], [/_fence$/, 40], [/_fence_gate$/, 1], [/_shovel$/, 1], ['dirt', 32], ['wheat_seeds', 64], ['carrot', 48], ['potato', 64], ['beetroot_seeds', 48], ['pumpkin_seeds', 24], ['melon_seeds', 24], [/_axe$/, 1], ['torch', 16], ...GEAR.slice(0, -1), ['bone_meal', 64], ['composter', 1], [MEAL, 64]],
   guardia: [[/_sword$/, 2], ...GEAR.slice(1)], // una spada di riserva: in una battaglia lunga la prima si rompe
+  allevatore: [[/_axe$/, 1], ...GEAR.slice(0, -1), [MEAL, 16]], // con l'ascia si colpisce un animale solo: la spada prende anche quelli accanto
   compagno: [...GEAR, ['torch', 32], [/^(cobblestone|dirt)$/, 32], [/_pickaxe$/, 1]]
 };
 
-export function createWorker(bot, { say = () => {}, fight = null, allies = [], noted = new Set(), turn = 20, journal = null, warp = null, join = null } = {}) {
+export function createWorker(bot, { say = () => {}, fight = null, allies = [], noted = new Set(), turn = 20, journal = null, warp = null, join = null, depot = null, field = null, record = () => {} } = {}) {
   // Nei dati della 1.21.11 minerali e metalli hanno un materiale sbagliato: il piccone non contava e ogni minerale costava 6 volte il tempo giusto
   for (const b of bot.registry.blocksArray) {
     const tools = Object.keys(b.harvestTools || {});
@@ -128,6 +134,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
     let timer;
     const end = Date.now() + ms;
     let spot = bot.entity.position.clone();
+    const begin = spot;
     let still = Date.now();
     let stuck = false;
     try {
@@ -142,6 +149,9 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
           else if (Date.now() - still > 7000) { stuck = true; no(new Error('incastrato')); }
         }, 500);
       })]);
+      // Senza una strada la libreria risponde "arrivato": se non si è mosso e non è alla meta, è un fallimento
+      const here = bot.entity.position;
+      if (here.distanceTo(begin) < 0.5 && ![0, 0.5, 1].some(u => goal.isEnd(here.offset(0, u, 0).floored()))) throw new Error('nessuna strada');
     } catch (e) {
       if (stuck) await unstick();
       throw e;
@@ -421,14 +431,16 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
   }
 
   // --- Casse ---
-  const chestsNear = (p, r = 12) => bot.findBlocks({ point: p, matching: ['chest', 'barrel', 'trapped_chest'].map(n => bot.registry.blocksByName[n].id), maxDistance: r, count: 12 });
+  // Tante: la ricerca si ferma al numero chiesto prima di ordinarle, e con poche può mancare proprio la più vicina
+  const chestsNear = (p, r = 12) => bot.findBlocks({ point: p, matching: ['chest', 'barrel', 'trapped_chest'].map(n => bot.registry.blocksByName[n].id), maxDistance: r, count: 200 });
   // Tutte le casse nelle vicinanze, dalla più vicina a home; una cassa doppia conta una volta sola
   const trouble = new Map(); // casse e fornaci non raggiungibili: si riprova più tardi
   const packed = new Map(); // casse piene
   let yard = null; // il contadino resta nel recinto: usa solo le casse che tocca da dentro
   const later = (map, p, ms) => map.set(`${p}`, Date.now() + ms);
   const waits = (map, p) => map.get(`${p}`) > Date.now();
-  function stores(home) {
+  // ok: quali casse vanno bene; senza, quelle raggiungibili dal recinto in cui si è
+  function stores(home, ok = null) {
     const TURN = { north: [1, 0], east: [0, 1], south: [-1, 0], west: [0, -1] }; // verso destra di chi guarda in quella direzione
     const seen = new Set();
     return bot.findBlocks({ point: home, matching: ['chest', 'barrel', 'trapped_chest'].map(n => bot.registry.blocksByName[n].id), maxDistance: 16, count: 80 })
@@ -437,6 +449,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
         if (seen.has(`${p}`)) return false;
         const { type, facing } = at(p).getProperties();
         if (type === 'left' || type === 'right') { const [x, z] = TURN[facing], k = type === 'left' ? 1 : -1; seen.add(`${p.offset(x * k, 0, z * k)}`); }
+        if (ok) return !waits(trouble, p) && ok(p);
         if (p.equals(home)) return true;
         return !waits(trouble, p) && (!yard || (Math.abs(p.y - home.y) <= 1 && yard.some(c => Math.hypot(c.x - p.x, c.z - p.z) <= 2)));
       });
@@ -473,7 +486,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
   // most: quante casse guardare al massimo
   async function takeKit(home, role, most = 99) {
     // Guardia e compagno stanno fuori: le casse oltre 6 blocchi sono spesso dentro casa, a porta chiusa, e ci perderebbero un minuto
-    const reach = /^(guardia|compagno)$/.test(role) ? 6 : 99;
+    const reach = /^(guardia|compagno|allevatore)$/.test(role) ? 6 : 99;
     for (const pos of stores(home).filter(p => p.distanceTo(home) <= reach).slice(0, most)) {
       const lack = KIT[role].map(([t, n]) => [t, n - items(t).filter(sound).reduce((k, i) => k + i.count, 0) - worn(t)]).filter(([, n]) => n > 0);
       if (!lack.length) break;
@@ -493,16 +506,20 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
         }
       }, pos.equals(home) ? 3 : 1).catch(e => { check(); later(trouble, pos, 300_000); if (pos.equals(home)) say(`Cassa non raggiungibile: ${e.message}`); else debug(`cassa ${pos}: ${e.message}`); });
     }
+    await dress();
+  }
+  // Indossa l'armatura e lo scudo che ha in tasca
+  async function dress() {
     for (const [re, slot] of ARMOR) {
       const best = items(re).sort((a, b) => tier(b.name) - tier(a.name))[0];
       if (best && !worn(re)) await bot.equip(best, slot).catch(() => {});
     }
-    if (items('shield')[0]) await bot.equip(items('shield')[0], 'off-hand').catch(() => {});
+    if (items('shield')[0] && !worn('shield')) await bot.equip(items('shield')[0], 'off-hand').catch(() => {});
   }
   const worn = test => [5, 6, 7, 8, 45].map(s => bot.inventory.slots[s]).filter(i => i && (test instanceof RegExp ? test.test(i.name) : i.name === test)).length;
 
   // Mette nelle casse tutto quello che non serve al mestiere
-  async function store(home, keep) {
+  async function store(home, keep, quiet = false) {
     const extra = () => bot.inventory.items().map(i => i.name).filter((n, k, all) => all.indexOf(n) === k)
       .map(n => [n, count(n) - keep(n)]).filter(([, n]) => n > 0);
     for (const pos of stores(home)) {
@@ -514,7 +531,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       }, pos.equals(home) ? 3 : 1).catch(e => { check(); later(trouble, pos, 300_000); debug(`cassa ${pos}: ${e.message}`); });
     }
     if (!extra().length) return true;
-    if (Date.now() - fullSaid > 300_000) { fullSaid = Date.now(); say('Le casse qui vicino sono piene: mettine un\'altra e la uso da sola.'); }
+    if (!quiet && Date.now() - fullSaid > 300_000) { fullSaid = Date.now(); say('Le casse qui vicino sono piene: mettine un\'altra e la uso da sola.'); }
     return false;
   }
   let fullSaid = 0;
@@ -565,18 +582,22 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
   }
 
   // Prima di uscire dal mondo: lascia tutto nella sua cassa (o in quelle vicine, se è piena), anche quello che indossa. Restituisce quanti oggetti non ci sono stati
-  async function unload(pos) {
+  // spare: solo quello che non è attrezzatura (la sua roba non va in casse dove poi non la ritrova)
+  async function unload(pos, spare = false) {
+    const gear = n => /_(sword|helmet|chestplate|leggings|boots|hoe|shovel|axe|pickaxe)$|^shield$/.test(n);
+    const mine = () => bot.inventory.items().filter(i => !spare || !gear(i.name));
     fenced(pos);
     const all = () => [...bot.inventory.items(), ...[5, 6, 7, 8, 45].map(i => bot.inventory.slots[i]).filter(Boolean)];
     const put = async () => {
       for (const chest of stores(pos)) {
-        if (!bot.inventory.items().length) return;
+        if (!mine().length) return;
         await withChest(chest, async box => {
-          for (const type of new Set(bot.inventory.items().map(i => i.type))) await box.deposit(type, null, bot.inventory.items().filter(i => i.type === type).reduce((t, i) => t + i.count, 0)).catch(() => {});
+          for (const type of new Set(mine().sort((a, b) => gear(b.name) - gear(a.name)).map(i => i.type))) await box.deposit(type, null, bot.inventory.items().filter(i => i.type === type).reduce((t, i) => t + i.count, 0)).catch(() => {});
         }, 1).catch(e => { check(); debug(`cassa ${chest}: ${e.message}`); });
       }
     };
     bot.deactivateItem();
+    if (spare) { await put(); await sleep(4); return all().reduce((t, i) => t + i.count, 0); }
     if (bot.inventory.items().length) await put();
     for (const [i, slot] of [[5, 'head'], [6, 'torso'], [7, 'legs'], [8, 'feet'], [45, 'off-hand']]) if (bot.inventory.slots[i]) { await bot.unequip(slot).catch(() => {}); await sleep(2); }
     if (bot.inventory.items().length) await put();
@@ -1032,9 +1053,9 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
   }
 
   // --- MINATORE ---
-  const oreIds = min => bot.registry.blocksArray.filter(b => {
+  const oreIds = (min, avoid = []) => bot.registry.blocksArray.filter(b => {
     const m = b.name.match(/^(?:deepslate_)?(\w+)_ore$/);
-    return m && (ORES[m[1]] || 0) >= min;
+    return m && !avoid.includes(m[1]) && (ORES[m[1]] || 0) >= min;
   }).map(b => b.id);
   const lavaNear = p => SIX.some(d => at(p.plus(d))?.name === 'lava');
   // Scavare accanto all'acqua allaga la galleria (da sotto non sale)
@@ -1152,7 +1173,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
     const end = Date.now() + ms;
     const begun = Date.now();
     const skip = new Set();
-    const ids = oreIds(g.valoreMinimo);
+    const ids = oreIds(g.valoreMinimo, g.evita);
     const crumbs = [home]; // strada fatta, per tornare
     let travel = 0;
     let steps = null;
@@ -1222,8 +1243,11 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       return bot.placeBlock(at(floor), UP).then(() => true, () => false);
     };
     const step = async (goal, t) => { await go(goal, t); crumbs.push(bot.entity.position.floored()); };
+    // Scavo lontano dalla base (per esempio il carbone in alto): avanti e indietro con il teletrasporto
+    const remote = !!warp && target.distanceTo(home) > 24;
     const outbound = async () => {
       const from = Date.now();
+      if (remote && far(target) > 12 && await warp(target)) { crumbs.splice(0); crumbs.push(bot.entity.position.floored()); return; }
       // una tappa alla volta: il percorso intero sarebbe troppo lungo da calcolare
       for (let i = 0, bad = 0; i < 80 && bad < 5; i++) {
         await safe();
@@ -1240,6 +1264,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       travel = Math.max(travel, Date.now() - from);
     };
     const back = async () => {
+      if (remote && far(home) > 12 && await warp(home)) { crumbs.splice(0); crumbs.push(home); return; }
       let path = crumbs.splice(0).filter((p, i, a) => !i || p.distanceTo(a[i - 1]) > 1);
       let lost = 0; // tappe fallite di fila
       const rescue = async () => {
@@ -1261,8 +1286,19 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
     };
     const why = () => (ctl.recall ? 'mi hai richiamato' : !usablePick() ? 'il piccone è quasi rotto' : bot.inventory.emptySlotCount() < 3 ? "l'inventario è pieno"
       : bot.health < 7 ? 'sono ferito' : bot.food < 6 && !count(FOOD) ? 'non ho più cibo' : worth(countItems(bot), LOOT) >= (g.bottino || Infinity) ? 'metto al sicuro il bottino' : Date.now() + Math.max(travel * 1.3, far(home) * 400) + 25_000 > end ? 'il tempo è finito' : '');
-    // cosa tenere: attrezzi del mestiere, il resto va in cassa
-    const keep = n => (/_(pickaxe|sword|helmet|chestplate|leggings|boots)$/.test(n) || /_door$/.test(n) || n === 'shield' || n === 'torch' || n === 'stick' || n === 'crafting_table' || /^(water_)?bucket$/.test(n) || FOOD.test(n) ? 999 : n === 'cobblestone' ? 32 : 0);
+    // Butta il pietrisco in eccesso: ne tiene un po' per tappare la lava, il resto resta in galleria
+    const throwRubble = async () => {
+      const order = n => (n === 'cobblestone' ? 0 : n === 'cobbled_deepslate' ? 1 : 2);
+      let kept = 0, tossed = 0;
+      for (const i of items(RUBBLE).sort((a, b) => order(a.name) - order(b.name))) {
+        if (kept < 32) { kept += i.count; continue; }
+        tossed += i.count;
+        await bot.tossStack(i);
+      }
+      if (tossed) debug(`butto via ${tossed} blocchi di pietrisco`);
+    };
+    // cosa tenere: attrezzi del mestiere, il resto va in cassa. Il pietrisco resta addosso e si butta prima di uscire
+    const keep = n => (/_(pickaxe|sword|helmet|chestplate|leggings|boots)$/.test(n) || /_door$/.test(n) || n === 'shield' || n === 'torch' || n === 'stick' || n === 'crafting_table' || /^(water_)?bucket$/.test(n) || FOOD.test(n) || RUBBLE.test(n) ? 999 : 0);
 
     // Alla base: posa tutto tranne i minerali da cuocere, riempie le fornaci, poi posa il resto
     const settleLoot = async () => {
@@ -1279,6 +1315,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       await forge(home).catch(e => { check(); debug(`picconi: ${e.message}`); });
       await stubs(home);
       if (!usablePick()) throw new Error('Nelle casse non c\'è un piccone utilizzabile.');
+      await throwRubble(); // appena prima di uscire, così non lo riprende
       await outbound();
       // Il diario della miniera: dopo un richiamo, una morte o un riavvio riprende la stessa galleria da dove era arrivato
       if (!dig) {
@@ -1300,6 +1337,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
         const deep = (last.x - dig.o.x) * dig.dir[0] + (last.z - dig.o.z) * dig.dir[1];
         for (let k = 0; k < Math.max(1, deep); k += hop) route.push(dig.o.offset(dig.dir[0] * k, 0, dig.dir[1] * k));
         for (const path of route) {
+          if (count(RUBBLE) > 100) await throwRubble(); // anche per strada, o arriva in fondo già pieno
           if (why()) break;
           await step(near(path, 1), 25_000).catch(e => { check(); debug(`rientro in galleria: ${e.message}`); });
           await lamp();
@@ -1330,6 +1368,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       while (!why()) {
         if (lavaLake()) { turnAway('Qui c\'è un lago di lava'); break; }
         await safe();
+        if (count(RUBBLE) > 100) await throwRubble(); // libera lo zaino senza riportarlo a casa
         if (items(/_pickaxe$/).filter(sound).length < 2) await fieldForge();
         note();
         const pos = seen();
@@ -1353,6 +1392,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       say(`Torno alla base: ${why() || turned.toLowerCase() || 'zona bloccata'}.`);
       const tally = Object.values(left).reduce((m, n) => ({ ...m, [n]: (m[n] || 0) + 1 }), {});
       if (Object.keys(tally).length) say(`Ho lasciato indietro: ${Object.entries(tally).map(([n, k]) => `${k} ${NAMES[n] || n}`).join(', ')}. Con un piccone migliore nella cassa li prendo al prossimo giro.`);
+      await throwRubble(); // lo lascia in galleria, non nelle casse
       await back();
       await settleLoot();
       trips++;
@@ -1731,6 +1771,14 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
     fenced(home);
     await takeKit(home, 'contadino');
     const nearest = list => list.sort((a, b) => far(a) - far(b));
+    // Più contadini nello stesso campo: a ognuno la sua parte di file. Chi l'ha finita aiuta nell'altra
+    const split = (list, where = p => p) => {
+      const crew = [bot.username, ...Object.values(bot.players).filter(p => p.entity && p.username !== bot.username && /^contadino\d?$/i.test(p.username) && p.entity.position.distanceTo(home) < 45).map(p => p.username)].sort();
+      if (crew.length < 2) return list;
+      const xs = [...new Set(cells.map(p => p.x))].sort((a, b) => a - b);
+      const own = list.filter(e => crew[Math.floor(Math.max(0, xs.indexOf(Math.floor(where(e).x))) * crew.length / xs.length)] === bot.username);
+      return own.length ? own : list;
+    };
     const farmland = () => bot.findBlocks({ point: home, matching: bot.registry.blocksByName.farmland.id, maxDistance: 45, count: 900 }).filter(p => Math.abs(p.y + 1 - home.y) <= 2).map(p => p.plus(UP));
     const oldFences = () => bot.findBlocks({ point: home, matching: b => /_fence$/.test(b.name), maxDistance: 12, count: 120 });
     let closed = enclosure(home);
@@ -1788,11 +1836,53 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
     lap('recinto');
     let cells = given ? plot : closed || around();
     let fields = closed && !given ? fieldsIn(cells, home) : [];
-    const gourds = g.zucche > 0 && (count(GOURD_SEEDS) > 0 || cells.some(p => STEM.test(at(p)?.name || '')));
+    // Campo grande recintato dal giocatore: zucche e angurie solo se ci sono i semi, in quattro file sul lato lontano dal cancelletto,
+    // dove i frutti non chiudono il passaggio. Restituisce la fila di partenza e il verso
+    const strip = () => {
+      if (given || !closed || fields.length) return null;
+      const xs = cells.map(p => p.x), lo = Math.min(...xs), hi = Math.max(...xs);
+      if (hi - lo < 11) return null;
+      const door = bot.findBlocks({ point: home, matching: b => /_fence_gate$/.test(b.name), maxDistance: 32, count: 8 }).filter(q => q.x >= lo - 1 && q.x <= hi + 1)[0];
+      return door && door.x - lo < hi - door.x ? { x: hi, d: -1 } : { x: lo, d: 1 };
+    };
+    let band = strip();
+    const wanted = () => (g.zucche > 0 || !!band) && (count(GOURD_SEEDS) > 0 || cells.some(p => STEM.test(at(p)?.name || '')));
+    let gourds = wanted();
+    // Ogni fila un tipo solo: la prima zucche, l'ultima angurie. Se di un tipo non c'è né seme né pianta, tutte e due le file dell'altro
+    const lineSeed = p => {
+      const own = p.x === band.x ? 'pumpkin' : 'melon', other = own === 'melon' ? 'pumpkin' : 'melon';
+      const has = n => count(`${n}_seeds`) > 0 || cells.some(q => new RegExp(`^(attached_)?${n}_stem$`).test(at(q)?.name || ''));
+      return `${has(own) ? own : other}_seeds`;
+    };
+    // Fa posto subito: taglia quello che cresce nelle quattro file, anche acerbo, e i gambi finiti nella fila sbagliata
+    const clearBand = async () => {
+      const wrong = p => {
+        const role = roleOf(p), n = at(p)?.name || '';
+        if (role === 'frutto') return !!CROPS[n] || STEM.test(n);
+        if (role !== 'gambo') return false;
+        const s = lineSeed(p);
+        return count(s) > 0 && (!!CROPS[n] || (STEM.test(n) && !n.includes(s.replace('_seeds', ''))));
+      };
+      const list = split(cells.filter(wrong));
+      if (list.length > 6) say(`Faccio posto a zucche e meloni: libero ${list.length} caselle.`);
+      while (list.length && !threat()) {
+        const p = nearest(list).shift();
+        if (!wrong(p)) continue;
+        try { await go(near(p, 3), 10_000); await shut(); await bot.dig(at(p), true); await sleep(1); if (roleOf(p) === 'gambo') await plant(p); } catch { check(); }
+        if (drops(4.5).length >= 6) await gather(4.5, 6);
+      }
+    };
     // Zucche e angurie: una fila di piante e accanto una fila libera e non zappata, dove spuntano i frutti
     const roleOf = p => {
       if (given) return fruit.has(`${p}`) ? 'frutto' : GOURD_SEEDS.test(memory.get(`${p}`) || '') ? 'gambo' : 'coltura';
       if (!gourds) return 'coltura';
+      if (band) {
+        const k = (p.x - band.x) * band.d;
+        if (k < 0 || k > 3) return 'coltura';
+        const dirt = q => /^(dirt|grass_block|farmland)$/.test(at(q.offset(0, -1, 0))?.name || '');
+        const stem = k === 0 || k === 3;
+        return dirt(p) && dirt(p.offset((k === 0 || k === 2 ? 1 : -1) * band.d, 0, 0)) ? (stem ? 'gambo' : 'frutto') : 'coltura';
+      }
       const f = fields.find(x => Math.max(Math.abs(p.x - x.c.x), Math.abs(p.z - x.c.z)) < x.R);
       if (!f || f.R < 4 || p.z === f.c.z) return 'coltura'; // la fila centrale resta libera per passare
       const k = f.R - 1 - (p.x - f.c.x); // file contate dal bordo
@@ -1815,18 +1905,47 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
     // Le piante uguali affiancate crescono a metà velocità: grano nelle file pari, il resto nelle dispari
     // Metà e metà: nelle file dispari, tra quelle che ha, la pianta che nel campo è più scarsa
     const grown = n => cells.filter(p => CROPS[at(p)?.name]?.[0] === n).length;
+    // Campo grande recintato dal giocatore: ogni fila una coltura, a rotazione, così tutte hanno lo stesso spazio
+    const PLANTS = { wheat_seeds: 'grano', carrot: 'carote', potato: 'patate', beetroot_seeds: 'barbabietole' };
+    const kinds = new Set();
+    let lane = null; // x della fila -> seme
+    const share = () => {
+      if (given || !closed || fields.length || !g.alterna) { lane = null; return; }
+      const before = kinds.size;
+      const fresh = Object.keys(PLANTS).filter(n => !kinds.has(n) && (count(n) > 0 || grown(n) > 0));
+      fresh.forEach(n => kinds.add(n));
+      const list = Object.keys(PLANTS).filter(n => kinds.has(n));
+      const xs = [...new Set(cells.filter(p => roleOf(p) === 'coltura').map(p => p.x))].filter(x => !(gourds && band && (x - band.x) * band.d >= 0 && (x - band.x) * band.d < 4)).sort((a, b) => a - b);
+      lane = list.length ? new Map(xs.map((x, i) => [x, list[i % list.length]])) : null;
+      if (before && fresh.length) say(`Coltura nuova: ${fresh.map(n => PLANTS[n]).join(' e ')}. Divido il campo in parti uguali tra ${list.map(n => PLANTS[n]).join(', ')}.`);
+    };
+    // Una coltura con meno spazio del dovuto: le libera le sue file subito, una alla volta, finché ha semi in mano
+    const balance = async () => {
+      for (const n of lane ? kinds : []) {
+        const mine = cells.filter(p => lane.get(p.x) === n && roleOf(p) === 'coltura');
+        if (!count(n) || grown(n) >= mine.length * 0.9) continue;
+        const swap = mine.filter(p => CROPS[at(p)?.name] && CROPS[at(p).name][0] !== n).sort((a, b) => a.x - b.x || a.z - b.z).slice(0, count(n));
+        for (const p of split(swap)) {
+          if (threat() || !count(n)) break;
+          if (!CROPS[at(p)?.name] || CROPS[at(p).name][0] === n) continue; // ci ha già pensato l'altro contadino
+          try { await go(near(p, 3), 10_000); await shut(); await bot.dig(at(p), true); await sleep(1); await plant(p); } catch { check(); }
+          if (drops(4.5).length >= 6) await gather(4.5, 6);
+        }
+      }
+    };
     const turn = p => {
+      if (lane) return items(lane.get(p.x) || '')[0];
       if (Math.abs(p.x) % 2 === 0) return items('wheat_seeds')[0];
       const kinds = [...new Map(items(/^(carrot|potato|beetroot_seeds)$/).map(i => [i.name, i])).values()];
       return kinds.length > 1 ? kinds.map(i => [i, grown(i.name)]).sort((a, b) => a[1] - b[1])[0][0] : kinds[0];
     };
     // File del grano occupate da altro perché mancavano i semi: finché ce ne sono, i semi di grano si tengono tutti
-    const usurped = () => (given || !g.alterna ? 0 : cells.filter(p => Math.abs(p.x) % 2 === 0 && CROPS[at(p)?.name] && at(p).name !== 'wheat').length);
+    const usurped = () => (given || !g.alterna ? 0 : cells.filter(p => (lane ? lane.get(p.x) === 'wheat_seeds' : Math.abs(p.x) % 2 === 0) && CROPS[at(p)?.name] && at(p).name !== 'wheat').length);
     let owed = 0;
     async function plant(p, first) {
       const role = roleOf(p);
       if (role === 'frutto') return;
-      const gourd = role === 'gambo' && (items(p.z % 2 ? 'melon_seeds' : 'pumpkin_seeds')[0] || items(GOURD_SEEDS)[0]);
+      const gourd = role === 'gambo' && (band ? items(lineSeed(p))[0] : items(p.z % 2 ? 'melon_seeds' : 'pumpkin_seeds')[0] || items(GOURD_SEEDS)[0]);
       if (role === 'gambo' && !gourd) return;
       const s = (given && items(memory.get(`${p}`) || same(p) || '')[0]) || gourd || (!given && g.alterna && turn(p)) || seed(first);
       if (!s || (!given && !wet(p.offset(0, -1, 0))) || at(p.offset(0, -1, 0))?.name !== 'farmland' || at(p)?.name !== 'air') return;
@@ -1835,14 +1954,92 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       if (bot.heldItem?.name !== s.name) await bot.equip(s, 'hand');
       await bot.placeBlock(at(p.offset(0, -1, 0)), UP).then(() => stats.planted++).catch(() => {});
     }
-    const keep = n => (/_(hoe|shovel)$/.test(n) || n === 'bone_meal' ? 999 : n === 'wheat_seeds' && owed > 5 ? 192 : /^(water_)?bucket$/.test(n) ? 2 : GOURD_SEEDS.test(n) ? 16 : /_(sword|helmet|chestplate|leggings|boots)$/.test(n) || n === 'shield' ? 999 : n === 'torch' ? 16 : n === 'composter' ? 1 : /_axe$/.test(n) ? 1 : SEEDS.test(n) ? Math.max(g.riserva, Math.min(64, empty)) : MEAL.test(n) ? 64 : 0);
+    const keep = n => (/_(hoe|shovel)$/.test(n) || n === 'bone_meal' ? 999 : n === 'wheat_seeds' && owed > 5 ? 192 : /^(water_)?bucket$/.test(n) ? 2 : GOURD_SEEDS.test(n) ? 24 : /_(sword|helmet|chestplate|leggings|boots)$/.test(n) || n === 'shield' ? 999 : n === 'torch' ? 16 : n === 'composter' ? 1 : /_axe$/.test(n) ? 1 : SEEDS.test(n) ? Math.max(g.riserva, Math.min(64, empty)) : MEAL.test(n) ? 64 : 0);
+
+    // Nove grani in una balla di fieno, nove fette in un'anguria: occupano nove volte meno. Serve un banco da lavoro nel campo:
+    // sotto una cassa non toglie posto
+    const PRESS = [['wheat', 'hay_block', 'balle di fieno'], ['melon_slice', 'melon', 'angurie intere']];
+    let baleAt = 0;
+    async function bale() {
+      if (Date.now() < baleAt || threat()) return;
+      baleAt = Date.now() + 30_000;
+      const table = bot.findBlocks({ point: home, matching: bot.registry.blocksByName.crafting_table.id, maxDistance: 16, count: 5 }).find(p => Math.abs(p.y - home.y) <= 1 && (!yard || yard.some(c => Math.hypot(c.x - p.x, c.z - p.z) <= 2)));
+      if (!table) return;
+      const most = 126; // poche alla volta, così il campo non aspetta
+      const left = Object.fromEntries(PRESS.map(([from]) => [from, 64])); // da lasciare sfusi nelle casse
+      for (const pos of stores(home)) {
+        if (PRESS.every(([from]) => count(from) >= most) || bot.inventory.emptySlotCount() < 6) break;
+        await withChest(pos, async box => {
+          for (const [from] of PRESS) {
+            const have = box.containerItems().filter(i => i.name === from).reduce((t, i) => t + i.count, 0);
+            const take = Math.min(have - left[from], most - count(from));
+            left[from] = Math.max(0, left[from] - have);
+            if (take > 0) await box.withdraw(bot.registry.itemsByName[from].id, null, take).catch(() => {});
+          }
+        }, 1).catch(() => check());
+      }
+      if (!PRESS.some(([from]) => count(from) >= 9)) return;
+      await go(near(table, 2), 10_000);
+      for (const [from, to, label] of PRESS) {
+        let made = 0;
+        while (count(from) >= 9 && bot.inventory.emptySlotCount() && !threat()) {
+          check();
+          const recipe = bot.recipesFor(bot.registry.itemsByName[to].id, null, 1, at(table))[0];
+          if (!recipe) break;
+          try { await bot.craft(recipe, 1, at(table)); made++; } catch (e) { check(); debug(`${label}: ${e.message}`); baleAt = Date.now() + 300_000; break; }
+        }
+        stats[to] = (stats[to] || 0) + made;
+        if (made) console.log(`Fatte ${made} ${label}.`);
+      }
+    }
+    // Casse del campo piene: porta il raccolto nel magazzino, con il teletrasporto. Nel campo ne lascia un po' per ripiantare
+    let hauled = 0;
+    async function haul() {
+      const room = depot?.(home);
+      if (!room || !warp || Date.now() < hauled) return false;
+      hauled = Date.now() + 120_000;
+      const CROP = /^(hay_block|wheat|carrot|potato|beetroot|melon_slice|melon|pumpkin)$/;
+      const spot = bot.entity.position.offset(0, 0.2, 0).floored(); // la terra zappata è un po' più bassa di un blocco
+      let total = 0;
+      for (let trip = 0; trip < 3; trip++) {
+        const left = { carrot: 128, potato: 128, beetroot: 128 };
+        for (const pos of stores(home)) {
+          await withChest(pos, async box => {
+            for (const n of new Set(box.containerItems().map(i => i.name).filter(n => CROP.test(n)))) {
+              const have = box.containerItems().filter(i => i.name === n).reduce((t, i) => t + i.count, 0);
+              const size = bot.registry.itemsByName[n].stackSize;
+              const take = Math.min(have - (left[n] || 0), Math.max(0, box.items().length ? 36 - box.items().length - 3 : 33) * size);
+              left[n] = Math.max(0, (left[n] || 0) - have);
+              if (take > 0) await box.withdraw(bot.registry.itemsByName[n].id, null, take).catch(() => {});
+            }
+          }, 1).catch(() => check());
+          packed.delete(`${pos}`);
+          if (bot.inventory.emptySlotCount() <= 4) break;
+        }
+        const mine = n => (CROP.test(n) ? Math.min(keep(n), 64) : 999);
+        const load = () => bot.inventory.items().filter(i => CROP.test(i.name)).reduce((t, i) => t + i.count, 0);
+        const before = load();
+        if (!before || !await warp(room)) break;
+        let ok = false;
+        try { yard = null; ok = await store(chestsNear(room)[0] || room, mine, true); } finally {
+          await warp(spot).catch(() => {});
+          fenced(home);
+        }
+        total += before - load();
+        if (!ok || before < 1000) break; // magazzino pieno, o nel campo ne resta poco
+      }
+      if (total) say(`Le casse del campo erano piene: ho portato ${total} pezzi di raccolto nel magazzino.`);
+      if (total) await store(home, keep, true);
+      return total > 0;
+    }
 
     // caselle da coltivare ancora vuote: finché ce ne sono i semi non si depositano e non si apre un altro campo
     const vacant = () => cells.filter(p => roleOf(p) === 'coltura' && (at(p)?.name === 'air' || WEED.test(at(p)?.name || '')) && /^(farmland|dirt|grass_block)$/.test(at(p.offset(0, -1, 0))?.name || '') && wet(p.offset(0, -1, 0)));
     let empty = 0, reseed = 0, stock = 0;
+    const skipped = new Map(); // caselle vuote già provate da poco
     // Da trasformare in farina d'ossa: i semi in più e le verdure prese apposta dalle casse (quelle appena raccolte no)
     const rot = {}; // verdura -> quante ne aveva addosso prima di prenderle
-    const spare = () => bot.inventory.items().find(i => (/_seeds$/.test(i.name) && !GOURD_SEEDS.test(i.name) && count(i.name) > keep(i.name)) || count(i.name) > (rot[i.name] ?? Infinity));
+    const spare = () => bot.inventory.items().find(i => (i.name === 'beetroot_seeds' && count(i.name) > keep(i.name)) || count(i.name) > (rot[i.name] ?? Infinity));
     // Raccolto a terra: solo quello dentro il campo (o subito accanto), il più vicino per primo. Un oggetto non preso si riprova dopo poco
     const around1 = () => new Set(cells.flatMap(p => [-1, 0, 1].flatMap(x => [-1, 0, 1].map(z => `${p.x + x},${p.z + z}`))));
     let inField = around1();
@@ -1850,7 +2047,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       && !(e.later > Date.now()) && inField.has(`${Math.floor(e.position.x)},${Math.floor(e.position.z)}`));
     async function gather(r, most = 60) {
       for (let i = 0; i < most && bot.inventory.emptySlotCount() && !threat(); i++) {
-        const d = nearest(drops(r))[0];
+        const d = nearest(split(drops(r), e => e.position))[0];
         if (!d) return;
         check();
         await go(new goals.GoalNear(d.position.x, d.position.y, d.position.z, 1), 4000).catch(() => check());
@@ -1883,6 +2080,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
         if (closed && now && (now.length !== cells.length || now.some(p => !known.has(`${p}`)))) {
           cells = now;
           fields = fieldsIn(cells, home);
+          band = strip();
           inField = around1();
           fenced(home);
           stats.avvisato = false;
@@ -1905,13 +2103,18 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
         await takeKit(home, 'contadino', 3);
         if (count('bone_meal') > meal) say(`Ho preso ${count('bone_meal') - meal} farina d'ossa dalla cassa.`);
       }
+      if (!gourds && band && wanted()) { gourds = true; say('Ho i semi di zucca o melone: preparo quattro file dal lato lontano dal cancelletto.'); }
+      if (gourds && band) await clearBand();
+      share();
+      await balance();
       empty = vacant().length;
       owed = usurped();
       if (!count(SEEDS) && Date.now() > reseed && empty) { reseed = Date.now() + 45_000; await takeKit(home, 'contadino'); }
-      const ready = cells.filter(ripe);
+      const ready = split(cells.filter(ripe));
       if (ready.length >= g.minimoMaturi) {
         while (ready.length && Date.now() < end) {
           const p = nearest(ready).shift();
+          if (!ripe(p)) continue; // già raccolta dall'altro contadino
           const crop = at(p).name;
           try {
             await go(near(p, 3), 10_000);
@@ -1921,6 +2124,9 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
             stats.harvested++;
             await sleep(2);
             await plant(p, CROPS[crop]?.[0]);
+            // una casella rimasta vuota lì vicino (pianta rotta o calpestata): la ripara adesso, senza aspettare la fine del giro
+            const gap = nearest(cells.filter(q => far(q) < 5 && at(q)?.name === 'air' && at(q.offset(0, -1, 0))?.name === 'farmland' && roleOf(q) !== 'frutto' && !(skipped.get(`${q}`) > Date.now())))[0];
+            if (gap) { skipped.set(`${gap}`, Date.now() + 20_000); await plant(gap); }
             if (drops(4.5).length >= 4) await gather(4.5, 6); // raccoglie mentre miete, senza tornare indietro dopo
           } catch { check(); }
         }
@@ -1928,8 +2134,9 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       if (drops(20).length) await gather(20);
       lap('raccolta');
       // Erba nelle caselle da coltivare: va tolta prima di zappare (e ogni tanto dà semi)
-      for (const p of nearest(cells.filter(p => WEED.test(at(p)?.name || '') && /^(dirt|grass_block|farmland)$/.test(at(p.offset(0, -1, 0))?.name || '')))) {
+      for (const p of nearest(split(cells.filter(p => WEED.test(at(p)?.name || '') && /^(dirt|grass_block|farmland)$/.test(at(p.offset(0, -1, 0))?.name || ''))))) {
         if (Date.now() > end) break;
+        if (!WEED.test(at(p)?.name || '')) continue;
         try {
           await go(near(p, 3), 10_000);
           await bot.dig(at(p), true);
@@ -1940,7 +2147,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       const hoe = items(/_hoe$/)[0];
       if (hoe) {
         const soil = nearest(cells.filter(p => roleOf(p) !== 'frutto' && (roleOf(p) !== 'gambo' || count(GOURD_SEEDS)) && /^(dirt|grass_block)$/.test(at(p.offset(0, -1, 0))?.name || '') && air(p) && (p.distanceTo(home) > 1.5 || at(home.offset(0, -1, 0))?.name === 'water') && wet(p.offset(0, -1, 0)))).slice(0, g.zappa);
-        for (const p of soil) {
+        for (const p of split(soil)) {
           if (count(SEEDS) <= stats.tilled - stats.planted || !count(/_hoe$/)) break; // inutile zappare senza semi
           try {
             await go(near(p, 3), 10_000);
@@ -1951,16 +2158,16 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
           } catch { check(); }
         }
       }
-      for (const p of nearest(cells.filter(p => at(p.offset(0, -1, 0))?.name === 'farmland' && at(p)?.name === 'air'))) {
+      for (const p of nearest(split(cells.filter(p => at(p.offset(0, -1, 0))?.name === 'farmland' && at(p)?.name === 'air')))) {
         if (!(count(SEEDS) || count(GOURD_SEEDS)) || Date.now() > end) break;
         await plant(p).catch(() => check());
       }
       lap('semina');
-      // Il di più diventa farina d'ossa: nelle casse lascia 16 semi per tipo e due stack di ogni verdura; il grano non lo tocca
+      // Il di più diventa farina d'ossa: nelle casse lascia 96 semi di grano (servono anche alle galline), 16 degli altri e due stack di ogni verdura; il grano non lo tocca
       if (composter(home) && vacant().length <= cells.length * 0.05) {
         if (!spare() && Date.now() > stock) {
           stock = Date.now() + 120_000;
-          const left = { wheat_seeds: 16, beetroot_seeds: 16, carrot: 128, potato: 128, beetroot: 128 };
+          const left = { wheat_seeds: 96, beetroot_seeds: 16, carrot: 128, potato: 128, beetroot: 128 };
           if (owed > 5) delete left.wheat_seeds;
           let room = 128;
           for (const pos of stores(home)) {
@@ -1971,7 +2178,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
                 const extra = Math.min(have - left[n], room);
                 left[n] = Math.max(0, left[n] - have);
                 if (extra <= 0) continue;
-                if (!/_seeds$/.test(n)) rot[n] ??= count(n);
+                if (n !== 'beetroot_seeds') rot[n] ??= count(n); // i semi di grano passano prima dalla cassa: servono alle galline
                 await box.withdraw(bot.registry.itemsByName[n].id, null, extra).then(() => { room -= extra; }, () => {});
               }
             }, 1).catch(() => check());
@@ -1986,7 +2193,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
         lap('compost');
       }
       // concime sulle piante non ancora mature
-      for (const p of cells.filter(p => CROPS[at(p)?.name] && !ripe(p)).slice(0, 8)) {
+      for (const p of split(cells.filter(p => CROPS[at(p)?.name] && !ripe(p))).slice(0, 8)) {
         const meal = items('bone_meal')[0];
         if (!meal) break;
         await go(near(p, 3), 10_000).catch(() => check());
@@ -1994,7 +2201,12 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
         await bot.activateBlock(at(p)).then(() => { stats.concimate = (stats.concimate || 0) + 1; }).catch(() => {});
         await sleep(2);
       }
-      if (bot.inventory.items().some(i => i.count > keep(i.name))) await store(home, keep);
+      await bale().catch(e => { check(); debug(`balle: ${e.message}`); });
+      if (bot.inventory.items().some(i => i.count > keep(i.name))) {
+        const done = await store(home, keep, !!depot?.(home));
+        const all = stores(home), room = all.filter(p => !waits(packed, p)).length;
+        if ((!done || room <= Math.floor(all.length / 4)) && !await haul() && !done) await store(home, keep);
+      }
       await go(near(home, 2), 10_000).catch(() => check());
       await shut();
       lap('cassa');
@@ -2029,7 +2241,9 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
   // Riordina le casse della stanza: una categoria per cassa, oggetti uguali insieme, pile unite e in fila.
   // Sposta le pile con il maiusc+clic: i conti li fa il server, quindi non può perdere né duplicare niente
   let shelves = null; // cassa -> categorie, per "magazziniere elenco"
-  async function tidyUp(home, ledger, ms = Infinity) {
+  // once: una stanza del giro; finisce quando è in ordine e dice cosa ha fatto invece di scriverlo in chat
+  async function tidyUp(home, ledger, ms = Infinity, once = false) {
+    let found = 0;
     const end = Date.now() + ms;
     // Una cassa doppia ha sempre lo stesso nome, da qualunque lato la si trovi
     const key = p => {
@@ -2043,13 +2257,18 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
     const later = new Map(); // casse occupate o irraggiungibili
     const trips = new Map(); // oggetto@cassa -> quante volte l'ha tolto da lì di recente
     const picked = (names, c) => { for (const name of names) { const n = `${name}@${c.key}`; const old = trips.get(n); trips.set(n, { n: old && Date.now() - old.t < 600_000 ? old.n + 1 : 1, t: Date.now() }); } };
-    let told = false, dirty = true, seenAt = 0, stuck = 0;
+    let told = false, dirty = true, seenAt = 0, stuck = 0, greeted = false;
     const simple = i => ({ slot: i.slot, name: i.name, count: i.count, stack: i.stackSize, odd: !!i.components?.length });
     // Le casse della stanza: vicine una all'altra. Quelle di altri bot, più lontane, restano fuori
+    // Dentro un recinto (un campo, una stalla) sono invece tutte quelle che si toccano da lì, anche se lontane tra loro
     const room = () => {
+      const here = fencedChests(bot.entity.position.offset(0, 0.2, 0).floored(), home);
+      if (here.some(p => p.equals(home))) return here;
       const all = stores(home), out = [home];
-      for (let k = 0; k < out.length; k++) for (const p of all) if (!out.some(q => q.equals(p)) && Math.abs(p.y - out[k].y) <= 3 && Math.hypot(p.x - out[k].x, p.z - out[k].z) <= 6) out.push(p);
-      return out.filter(p => all.some(q => q.equals(p)));
+      for (let k = 0; k < out.length; k++) for (const p of all) if (!out.some(q => q.equals(p)) && Math.abs(p.y - out[k].y) <= 2 && Math.hypot(p.x - out[k].x, p.z - out[k].z) <= 7.5) out.push(p);
+      // Quelle appese al soffitto non si toccano: dal pavimento non ci arriva
+      const low = Math.min(...out.map(p => p.y));
+      return out.filter(p => p.y - low <= 4 && all.some(q => q.equals(p)));
     };
     const visit = (p, fn) => withChest(p, async box => {
       await fn(box);
@@ -2103,6 +2322,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
           continue;
         }
         const free = chests.filter(c => c.items.length < c.size).sort((a, b) => (b.size - b.items.length) - (a.size - a.items.length))[0];
+        if (!free && once) return { found, rest: found, full: true };
         if (!free) { say('Le casse del magazzino sono tutte piene: aggiungine una.'); await sleep(600); dirty = true; continue; }
         await drop(free.pos, () => true);
         stuck = 9;
@@ -2111,7 +2331,7 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       // Prende dalla cassa con più roba fuori posto
       const messy = stuck > 8 ? null : chests.filter(c => wrong(c).length && !(later.get(c.key) > Date.now())).sort((a, b) => wrong(b).length - wrong(a).length)[0];
       if (messy) {
-        if (!told) { told = true; say(`Metto in ordine ${chests.length} casse: ${chests.reduce((t, c) => t + wrong(c).length, 0)} pile fuori posto.`); }
+        if (!told) { told = true; found = chests.reduce((t, c) => t + wrong(c).length, 0); if (!once) say(`Metto in ordine ${chests.length} casse: ${found} pile fuori posto.`); }
         const names = new Set(wrong(messy).slice(0, POCKET).map(i => i.name));
         picked(names, messy);
         await visit(messy.pos, async box => { for (const i of box.containerItems().filter(i => names.has(i.name)).slice(0, POCKET)) await shift(i.slot); }).catch(e => { check(); later.set(messy.key, Date.now() + 60_000); debug(e.message); });
@@ -2130,10 +2350,267 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
         if (!isSorted(shelf.get(loose.key)?.items || [])) later.set(loose.key, Date.now() + 600_000); // non insiste
         continue;
       }
+      if (once) return { found, rest: chests.reduce((t, c) => t + wrong(c).length, 0) };
+      if (!told && !greeted) say(`${chests.length === 1 ? 'Qui vedo una cassa sola, ed è' : `Qui vedo ${chests.length} casse, e sono`} già in ordine. Resto e le riguardo ogni 3 minuti.`);
+      greeted = true;
       if (told) {
         told = false;
         const rest = chests.reduce((t, c) => t + wrong(c).length, 0);
         say(rest ? `Ho fatto il possibile: restano ${rest} pile fuori posto. Serve più spazio, aggiungi una cassa.` : 'Magazzino in ordine. Scrivi "magazziniere elenco" per sapere dove sta cosa.');
+      }
+      await sleep(40);
+    }
+  }
+
+  // --- ALLEVATORE ---
+  // Casse, forni... che si toccano restando dentro il recinto, dovunque siano: nessuna posizione è scritta nel codice
+  const touches = (cells, p) => p.y >= cells[0].y - 1 && p.y <= cells[0].y + 2 && cells.some(c => Math.hypot(c.x - p.x, c.z - p.z) <= 2);
+  const penAt = p => { const cells = region(p, p); return cells && cells.length < 1500 ? cells : null; };
+  // Come penChests, ma solo se attorno c'è davvero una staccionata: una stanza di casa ha le sue regole
+  const fencedChests = (p, home) => {
+    const cells = penAt(p);
+    const fence = cells && bot.findBlocks({ point: p, matching: b => /_fence$|_wall$/.test(b.name), maxDistance: 24, count: 200 }).filter(q => Math.abs(q.y - p.y) <= 1 && cells.some(c => Math.abs(c.x - q.x) + Math.abs(c.z - q.z) === 1)).length;
+    return fence >= 4 ? stores(home, q => touches(cells, q)) : []; // da home: di una cassa doppia si prende sempre la stessa metà
+  };
+  const penChests = p => { const cells = penAt(p); return cells ? stores(p, q => touches(cells, q)) : []; };
+  // Sta dentro il recinto e non apre mai i cancelletti. Dà da mangiare alle coppie e, quando una specie è numerosa, ne macella una parte.
+  // Cibo per gli animali e raccolto passano dal magazzino (con il teletrasporto) o, se non c'è, dalle casse vicine
+  async function ranch(home, target, g, ms = Infinity) {
+    const end = Date.now() + ms;
+    moves(gentle);
+    alert = true;
+    const xz = p => `${Math.floor(p.x)},${Math.floor(p.z)}`;
+    const beasts = () => Object.values(bot.entities).filter(e => DIET[e.name] && e.isValid);
+    const meta = (e, key) => e.metadata?.[bot.registry.entitiesByName[e.name]?.metadataKeys?.indexOf(key)];
+    // Il recinto: quello del posto dato, altrimenti quello chiuso con l'animale più vicino
+    const pen = () => {
+      for (const p of [target, ...beasts().map(e => e.position.floored()).sort((a, b) => a.distanceTo(target) - b.distanceTo(target)).slice(0, 12)]) {
+        const cells = penAt(p);
+        if (cells) return cells;
+      }
+      return null;
+    };
+    await sleep(20);
+    let cells = pen(), inside = new Set((cells || []).map(xz));
+    if (!cells) throw new Error('Non trovo un recinto chiuso con gli animali: mandami dentro il recinto e controlla che i cancelletti siano chiusi.');
+    yard = cells;
+    const middle = () => [...cells].sort((a, b) => a.distanceTo(target) - b.distanceTo(target)).find(p => clearTop(p) && clearTop(p.plus(UP)) && solid(p.minus(UP))) || cells[0];
+    // Conta anche l'altezza: sopra il recinto può esserci una stanza
+    const inPen = () => inside.has(xz(bot.entity.position)) && Math.abs(bot.entity.position.y - cells[0].y) < 2;
+    const back = async () => { if (!inPen() && !(warp && await warp(middle()))) throw new Error('Sono fuori dal recinto e non ho il permesso per il teletrasporto: portami dentro.'); };
+    const flock = () => beasts().filter(e => inside.has(xz(e.position)) && Math.abs(e.position.y - cells[0].y) < 2);
+    await back();
+    await takeKit(home, 'allevatore');
+
+    const rest = new Map(); // animale -> quando può accoppiarsi di nuovo
+    const babies = new Set();
+    const meals = new Map(); // cucciolo -> pasti già dati: ognuno lo fa crescere un po' prima
+    let first = true, supplied = 0, tidied = Date.now(), cooked = 0, lonely = '';
+    const FEED = [...new Set(Object.values(DIET).flat())];
+    // Quello che non gli serve: tiene la sua attrezzatura (la migliore), un po' di cibo e il mangime
+    const surplus = () => {
+      const kit = KIT.allevatore.map(([t, n]) => [t, n - worn(t)]), feed = {}, out = {};
+      for (const i of bot.inventory.items().sort((a, b) => tier(b.name) - tier(a.name) || points(b) - points(a))) {
+        let n = i.count;
+        for (const e of kit) if (n > 0 && e[1] > 0 && (e[0] instanceof RegExp ? e[0].test(i.name) : e[0] === i.name)) { const k = Math.min(n, e[1]); e[1] -= k; n -= k; }
+        if (n > 0 && FEED.includes(i.name)) { const k = Math.min(n, 64 - (feed[i.name] || 0)); feed[i.name] = (feed[i.name] || 0) + k; n -= k; }
+        if (n > 0) out[i.name] = (out[i.name] || 0) + n;
+      }
+      return out;
+    };
+    const goods = () => Object.keys(surplus());
+    // solo per le specie che possono ancora crescere di numero
+    const wanted = () => { const l = flock().map(e => e.name); return [...new Set(l)].filter(k => l.filter(n => n === k).length < g.massimo && !DIET[k].some(n => count(n) >= 2)); };
+    // La sua dispensa: le casse che tocca dal recinto. Ricorda cosa c'è dentro, così sa dove va ogni cosa
+    const pantry = new Map();
+    const own = () => stores(middle(), p => touches(cells, p));
+    const look = (pos, box) => pantry.set(`${pos}`, { key: `${pos}`, pos, size: box.inventoryStart, items: box.containerItems().map(i => ({ name: i.name, count: i.count })) });
+    const learn = async () => {
+      const list = own();
+      for (const k of pantry.keys()) if (!list.some(p => `${p}` === k)) pantry.delete(k);
+      for (const pos of list) if (!pantry.has(`${pos}`)) await withChest(pos, async box => look(pos, box), 1).catch(e => { check(); later(trouble, pos, 300_000); debug(`cassa ${pos}: ${e.message}`); });
+    };
+    const stashed = n => [...pantry.values()].reduce((s, c) => s + c.items.filter(i => i.name === n).reduce((t, i) => t + i.count, 0), 0);
+    const draw = async (name, n) => { // prende dalle sue casse
+      for (const c of [...pantry.values()].filter(c => c.items.some(i => i.name === name))) {
+        if (n <= 0) return;
+        await withChest(c.pos, async box => {
+          const k = Math.min(n, box.containerItems().filter(i => i.name === name).reduce((t, i) => t + i.count, 0));
+          if (k > 0) await box.withdraw(bot.registry.itemsByName[name].id, null, k).then(() => { n -= k; }, () => {});
+          look(c.pos, box);
+        }, 1).catch(e => { check(); pantry.delete(c.key); debug(e.message); });
+      }
+    };
+    // Smista ogni cosa nella cassa giusta
+    const stash = async () => {
+      await learn();
+      const bad = new Set(); // cassa e oggetto che non ci sono stati
+      for (let i = 0; i < 40; i++) {
+        const jobs = Object.keys(surplus()).map(n => [n, shelvesFor(n, [...pantry.values()].filter(c => !bad.has(`${c.key} ${n}`)), bot.registry.itemsByName[n].stackSize)[0]]).filter(([, c]) => c);
+        if (!jobs.length) return;
+        const c = jobs[0][1];
+        await withChest(c.pos, async box => {
+          const more = surplus();
+          for (const [n] of jobs.filter(j => j[1] === c)) { bad.add(`${c.key} ${n}`); await box.deposit(bot.registry.itemsByName[n].id, null, more[n]).catch(() => {}); }
+          look(c.pos, box);
+        }, 1).catch(e => { check(); pantry.delete(c.key); later(trouble, c.pos, 300_000); debug(e.message); });
+      }
+    };
+    // Affumicatoi e fornaci che tocca dal recinto: ritira il cotto e mette a cuocere la carne, anche quella rimasta nelle sue casse
+    let coldSaid = 0;
+    const cook = async () => {
+      const list = bot.findBlocks({ point: middle(), matching: ['smoker', 'furnace'].map(n => bot.registry.blocksByName[n].id), maxDistance: 32, count: 40 }).filter(p => touches(cells, p) && !waits(trouble, p));
+      if (!list.length) return;
+      pantry.clear(); // anche chi gioca ci mette della roba: a ogni giro riguarda
+      await learn();
+      const id = n => bot.registry.itemsByName[n].id;
+      const each = async (p, f) => { check(); if (threat()) return; try { await reachTo(p); const o = await bot.openFurnace(at(p)); try { await f(o); } finally { o.close(); await sleep(4); } } catch (e) { check(); later(trouble, p, 300_000); debug(`forno ${p}: ${e.message}`); } };
+      const state = [];
+      let done = 0;
+      for (const p of list) await each(p, async o => {
+        const out = o.outputItem();
+        if (out && bot.inventory.emptySlotCount()) { await o.takeOutput(); done += out.count; }
+        const s = i => (i ? { name: i.name, count: i.count } : null);
+        state.push({ key: `${p}`, pos: p, input: s(o.inputItem()), fuel: s(o.fuelItem()), lit: o.fuel > 0 });
+      });
+      if (done) record('cooked', done);
+      const space = state.filter(o => !o.input).length;
+      const raw = Object.keys(COOKED).filter(n => stashed(n)), share = raw.length ? Math.ceil(space / raw.length) * 64 : 0; // abbastanza per riempire i forni vuoti
+      for (const n of raw) if (count(n) < share && bot.inventory.emptySlotCount() > 6) await draw(n, Math.min(stashed(n), share - count(n)));
+      if (state.some(o => !o.lit && !o.fuel) && Object.keys(COOKED).some(n => count(n))) {
+        const n = Object.keys(FUEL).find(n => stashed(n));
+        if (n && !Object.keys(FUEL).some(n => count(n))) await draw(n, 16);
+      }
+      const have = Object.fromEntries([...Object.keys(COOKED), ...Object.keys(FUEL)].map(n => [n, count(n)]));
+      const plan = planOvens(state, have);
+      for (const j of plan) await each(state.find(o => o.key === j.key).pos, async o => {
+        if (j.fuel) await o.putFuel(id(j.fuel), null, j.k);
+        await o.putInput(id(j.kind), null, j.n);
+      });
+      if (!plan.length && state.length && state.every(o => !o.lit && !o.fuel) && Object.keys(COOKED).some(n => have[n]) && Date.now() - coldSaid > 900_000) { coldSaid = Date.now(); say('Per cuocere la carne mi serve carbone: mettilo negli affumicatoi o in una mia cassa.'); }
+    };
+    // Una balla di fieno fa nove grani: si apre in mano, senza banco da lavoro
+    const unbale = async () => {
+      if (!count('hay_block') || count('wheat') >= 2) return;
+      const recipe = bot.recipesFor(bot.registry.itemsByName.wheat.id, null, 1, null)[0];
+      if (recipe) await bot.craft(recipe, Math.min(7, count('hay_block')), null).catch(e => debug(`balle: ${e.message}`));
+    };
+    // Il cibo per gli animali: prima dalle sue casse, poi dal campo del contadino, poi dal magazzino. Quello che non ci sta nelle sue casse va in magazzino
+    const supply = async () => {
+      supplied = tidied = Date.now();
+      const fill = async list => {
+        for (const pos of list) {
+          const lack = wanted(), kit = !count(/_axe$/);
+          if (!lack.length && !kit) break;
+          await withChest(pos, async box => {
+            const take = async (test, n) => { const i = box.containerItems().find(i => (test instanceof RegExp ? test.test(i.name) : i.name === test)); if (i) await box.withdraw(i.type, null, Math.min(n, i.count)).catch(() => {}); };
+            for (const k of lack) {
+              const n = [...DIET[k], ...(DIET[k].includes('wheat') ? ['hay_block'] : [])].find(n => box.containerItems().some(i => i.name === n));
+              if (n && !count(n)) await take(n, n === 'hay_block' ? 7 : 32);
+            }
+            if (kit) await take(/_axe$/, 1);
+          }, 1).catch(e => { check(); debug(`cassa ${pos}: ${e.message}`); });
+          await unbale();
+        }
+      };
+      const dump = async list => {
+        for (const pos of list) {
+          const more = surplus();
+          if (!Object.keys(more).length) return;
+          await withChest(pos, async box => { for (const [n, k] of Object.entries(more)) await box.deposit(bot.registry.itemsByName[n].id, null, k).catch(() => {}); }, 1).catch(e => { check(); debug(`cassa ${pos}: ${e.message}`); });
+        }
+      };
+      await stash();
+      for (const k of wanted()) { const n = DIET[k].find(stashed); if (n) await draw(n, 32); }
+      const farm = warp && wanted().length && field?.(home), room = warp && depot?.(home);
+      try {
+        if (farm && await warp(farm)) { yard = null; const box = chestsNear(farm)[0]; if (box) { fenced(box); await fill(stores(box)); } }
+        if (room && (goods().length || wanted().length || !count(/_axe$/)) && await warp(room)) {
+          yard = null;
+          const list = stores(chestsNear(room)[0] || room);
+          await dump(list);
+          await fill(list);
+        }
+      } finally { yard = cells; if (!inPen() && warp) await warp(middle()); }
+      if (!own().length && !room) { await dump(stores(home)); await fill(stores(home)); }
+      const lack = wanted();
+      if (lack.length) say(`Mi manca il cibo per ${lack.map(k => KINDS[k]).join(' e ')}: ${lack.map(k => DIET[k][0].replace('wheat_seeds', 'semi').replace('wheat', 'grano').replace('carrot', 'carote')).join(', ')}.`);
+    };
+    // Porge il cibo. Se la quantità in mano cala, l'animale l'ha preso
+    const feed = async e => {
+      const food = DIET[e.name].find(n => count(n));
+      if (!food) return false;
+      for (let i = 0; i < 4 && e.isValid && far(e.position) > 2.6; i++) { check(); await go(near(e.position, 2), 6000).catch(() => check()); }
+      if (!e.isValid || far(e.position) > 3.2) return false;
+      if (bot.heldItem?.name !== food) await bot.equip(items(food)[0], 'hand');
+      const before = count(food);
+      await bot.lookAt(e.position.offset(0, e.height * 0.6, 0), true);
+      await bot.activateEntity(e);
+      for (let i = 0; i < 8 && count(food) === before; i++) await sleep(1);
+      const eaten = count(food) < before;
+      const small = meta(e, 'baby') === true;
+      if (small && eaten) meals.set(e.id, (meals.get(e.id) || 0) + 1);
+      rest.set(e.id, Date.now() + (small ? 30_000 : eaten ? 330_000 : 60_000)); // dopo l'accoppiamento cinque minuti di riposo
+      return eaten;
+    };
+    const butcher = async e => {
+      const tool = items(/_axe$/).sort((a, b) => tier(b.name) - tier(a.name))[0] || items(/_sword$/)[0];
+      if (tool && bot.heldItem?.type !== tool.type) await bot.equip(tool, 'hand');
+      const until = Date.now() + 20_000;
+      while (e.isValid && Date.now() < until && inside.has(xz(e.position))) {
+        check();
+        if (threat()) return false;
+        if (far(e.position) > 2.8) { await go(near(e.position, 2), 4000).catch(() => check()); continue; }
+        await bot.lookAt(e.position.offset(0, e.height * 0.6, 0), true);
+        bot.attack(e);
+        await sleep(tool && /_axe$/.test(tool.name) ? 23 : 14);
+      }
+      return !e.isValid;
+    };
+
+    while (Date.now() < end) {
+      check();
+      await safe();
+      moves(gentle);
+      await back();
+      const now = region(bot.entity.position.offset(0, 0.2, 0).floored(), bot.entity.position.offset(0, 0.2, 0).floored());
+      if (!now) { say('Il recinto è aperto: chiudi i cancelletti, intanto non tocco nessuno.'); await sleep(200); continue; }
+      cells = now; inside = new Set(cells.map(xz)); yard = cells;
+      const all = flock();
+      for (const e of all) if (meta(e, 'baby') === true && !babies.has(e.id)) { babies.add(e.id); if (!first) record('born', 1); }
+      if (first) {
+        first = false;
+        const by = {};
+        for (const e of all) by[e.name] = (by[e.name] || 0) + 1;
+        say(all.length ? `Curo ${Object.entries(by).map(([k, n]) => `${n} ${(n === 1 ? ONE : KINDS)[k]}`).join(', ')}. Al massimo ${g.massimo} per specie.` : 'Qui dentro non ci sono animali: portamene almeno due della stessa specie.');
+      }
+      const plan = planHerd(all.map(e => ({ id: e.id, e, kind: e.name, baby: meta(e, 'baby') === true, named: meta(e, 'custom_name') != null, ready: !(rest.get(e.id) > Date.now()) })), g.massimo, g.tieni);
+      if (plan.alone.length && `${plan.alone}` !== lonely) { lonely = `${plan.alone}`; say(`Ce n'è uno solo di: ${plan.alone.map(k => KINDS[k]).join(', ')}. Portamene un altro e li faccio riprodurre.`); }
+      if ((wanted().length || !count(/_axe$/)) && Date.now() - supplied > 300_000) await supply();
+      if (Date.now() - cooked > 90_000) { cooked = Date.now(); await dress(); await cook(); await stash(); }
+      if (goods().length && (Date.now() - tidied > 300_000 || bot.inventory.emptySlotCount() < 6)) await supply();
+      for (const kind of new Set(plan.feed.map(a => a.kind))) {
+        // solo coppie: un animale nutrito da solo spreca il cibo
+        const list = plan.feed.filter(a => a.kind === kind && a.e.isValid).sort((a, b) => far(a.e.position) - far(b.e.position));
+        for (const a of list) { check(); if (threat()) break; await feed(a.e); }
+      }
+      let killed = 0;
+      for (const a of plan.cull) {
+        check();
+        if (threat()) break;
+        if (!a.e.isValid || meta(a.e, 'baby') === true) continue;
+        if (await butcher(a.e)) { killed++; await pickUp(5, e => inside.has(xz(e.position))); }
+      }
+      if (killed) { record('culled', killed); say(`Erano troppi: ne ho macellati ${killed}.`); }
+      for (const e of Object.values(bot.entities)) if (e.name === 'item' && e.skipped) e.skipped = false; // quelli non presi si riprovano
+      await pickUp(12, e => inside.has(xz(e.position))); // uova, e quello che è rimasto a terra
+      // Niente di urgente: dà qualche boccone ai cuccioli, altrimenti gira tra gli animali. Fermo in mezzo sembrerebbe guasto
+      const small = all.filter(e => e.isValid && meta(e, 'baby') === true && (meals.get(e.id) || 0) < (g.pasti ?? 3) && !(rest.get(e.id) > Date.now()) && DIET[e.name].some(n => count(n) > 8)).sort((a, b) => far(a.position) - far(b.position));
+      for (const e of small.slice(0, 3)) { check(); if (threat()) break; await feed(e); }
+      if (!small.length && !plan.feed.length && !plan.cull.length) {
+        const some = all.filter(e => e.isValid && far(e.position) > 3);
+        const e = some[Math.floor(Math.random() * some.length)];
+        if (e) { await go(near(e.position, 2), 6000).catch(() => check()); if (e.isValid) await bot.lookAt(e.position.offset(0, e.height * 0.6, 0)); }
       }
       await sleep(40);
     }
@@ -2425,6 +2902,39 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
       if (trail.length > 80) trail.shift();
     };
     bot.on('physicsTick', footprint);
+    // --- Barca --- sale con la persona se c'è posto e scende quando scende lei
+    const BOAT = /^(?!.*chest).*_(boat|raft)$/;
+    const pause = async ms => { for (const t = Date.now() + ms; Date.now() < t;) { check(); await new Promise(r => setTimeout(r, 50)); } }; // da seduto i tick della fisica si fermano
+    // La libreria non toglie chi scende e lascia fermo chi è a bordo: qui si tengono giusti posti e posizioni
+    const seats = ({ entityId, passengers }) => {
+      const boat = bot.entities[entityId];
+      if (boat) boat.passengers = passengers.map(id => bot.entities[id]).filter(Boolean);
+      for (const x of [him(), bot.entity]) if (x?.vehicle?.id === entityId && !passengers.includes(x.id)) { x.vehicle = null; if (x === bot.entity) bot.vehicle = null; }
+    };
+    const sunk = gone => { for (const x of [him(), bot.entity]) if (x?.vehicle === gone) { x.vehicle = null; if (x === bot.entity) bot.vehicle = null; } };
+    bot._client.on('set_passengers', seats);
+    bot.on('entityGone', sunk);
+    const aboard = setInterval(() => {
+      for (const x of [him(), bot.entity]) if (x?.vehicle?.position) x.position = x.vehicle.position.clone();
+      if (him()?.vehicle) footprint();
+    }, 50);
+    const shift = on => bot._client.write('player_input', { inputs: on ? { shift: true } : {} });
+    const ashore = async () => {
+      shift(true);
+      for (let i = 0; i < 20 && bot.vehicle; i++) await pause(50);
+      shift(false);
+      bot.physicsEnabled = true;
+      await pause(300);
+    };
+    let boardAt = 0;
+    const board = async boat => {
+      halt();
+      bot.clearControlStates();
+      boardAt = Date.now() + 1500;
+      bot.mount(boat);
+      for (let i = 0; i < 12 && !bot.vehicle; i++) await pause(50);
+      if (bot.vehicle) { bot.physicsEnabled = false; follow.barche = (follow.barche || 0) + 1; }
+    };
     // Se la persona colpisce un animale (o un mostro neutrale) lo aiuta; mai animali da compagnia, abitanti o altri giocatori
     const PREY = /^(cow|mooshroom|pig|chicken|sheep|rabbit|goat|cod|salmon|tropical_fish|pufferfish|squid|glow_squid|hoglin|enderman|zombified_piglin|piglin|polar_bear|dolphin|turtle)$/;
     const prey = new Map();
@@ -2470,6 +2980,19 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
         if (burning || freeing) { await sleep(5); continue; }
         const e = him();
         if (e) { seen = e.position.clone(); lost = 0; lair = { post: e.position, r: Math.max(6, g.lontano - 3) }; }
+        if (bot.vehicle) {
+          if (e?.vehicle !== bot.vehicle) { await ashore(); still = Date.now(); trail.length = 0; continue; }
+          const f = foe(3.5), blade = items(/_sword$/).sort((a, b) => tier(b.name) - tier(a.name))[0];
+          if (f) { if (blade) await bot.equip(blade, 'hand').catch(() => {}); await bot.lookAt(f.position.offset(0, 1, 0), true).catch(() => {}); bot.attack(f); }
+          await pause(f ? 650 : 200);
+          continue;
+        }
+        const boat = e?.vehicle;
+        if (boat && BOAT.test(boat.name || '') && boat.passengers.length < 2 && Date.now() > boardAt) {
+          if (far(boat.position) < 4) { await board(boat); continue; }
+          // la barca è più veloce di lui: la raggiunge con il comando e sale
+          if (join && far(boat.position) > 7 && Date.now() > joinAt) { halt(); joinAt = Date.now() + (await join(who) ? 3000 : 120_000); await pause(150); continue; }
+        }
         if (n % 60 === 0) await suit();
         if (water(headCell()) && (bot.oxygenLevel ?? 20) < 8) { halt(); await surface(); continue; }
         if (swamped(g)) { halt(); await kite(g); continue; }
@@ -2486,6 +3009,15 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
         }
         if (hungry(g) || (bot.food < 17 && count(FOOD) && away() < g.lontano)) { halt(); await bite(); continue; }
         const d = away();
+        // Da spettatore la persona è invisibile e può stare in volo o dentro la roccia: la aspetta dove si trova
+        if (bot.players[who]?.gamemode === 3) {
+          if (!told.has('spettatore')) { told.add('spettatore'); say('Sei in spettatore e non ti vedo: ti aspetto qui, quando torni ti raggiungo.'); }
+          if (goalOf) halt();
+          lost = farSince = 0;
+          await sleep(10);
+          continue;
+        }
+        told.delete('spettatore');
         // Rimasto indietro (bosco, dirupi, teletrasporti): lo raggiunge con il comando, ma solo se la persona ha i piedi per terra e lontano dalla lava
         if (d <= 20) farSince = 0; else farSince ||= Date.now();
         if (join && farSince && Date.now() - farSince > 2500 && Date.now() > joinAt
@@ -2526,7 +3058,8 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
         if (n % 25 === 0) look(e);
         await sleep(2);
       }
-    } finally { halt(); bot.clearControlStates(); alert = false; swimmer = false; bot.off('physicsTick', footprint); bot.off('entityHurt', onHurt); if (bot.physics) Object.assign(bot.physics, calm); }
+    } finally { halt(); clearInterval(aboard); bot._client.off('set_passengers', seats); bot.off('entityGone', sunk); if (bot.vehicle) { shift(true); bot.vehicle = null; bot.entity.vehicle = null; setTimeout(() => { try { shift(false); } catch { /* già uscito */ } }, 300); } bot.physicsEnabled = true;
+      bot.clearControlStates(); alert = false; swimmer = false; bot.off('physicsTick', footprint); bot.off('entityHurt', onHurt); if (bot.physics) Object.assign(bot.physics, calm); }
     return follow;
   }
 
@@ -2542,7 +3075,10 @@ export function createWorker(bot, { say = () => {}, fight = null, allies = [], n
     forge,
     fieldForge,
     tidyUp,
+    ranch,
+    penChests,
     shelves: () => shelves,
+    scavenge: async r => { moves(gentle); await pickUp(r); },
     approach: async (p, r = 8) => { moves(gentle); await insist(p, r); },
     stop(reason) { ctl.stop = true; ctl.reason = reason; bot.pathfinder.setGoal(null); if (bot.targetDigBlock) bot.stopDigging(); bot.clearControlStates(); },
     value: role => worth(countItems(bot), role === 'minatore' ? LOOT : CROP_VALUE)

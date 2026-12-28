@@ -1,6 +1,6 @@
 // Il ragionamento del magazziniere: che categoria ha ogni oggetto e in quale cassa deve stare. Qui non si muove niente.
 const WOOD = '(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)';
-const FLOWERS = 'dandelion|poppy|blue_orchid|allium|azure_bluet|\\w+_tulip|oxeye_daisy|cornflower|lily_of_the_valley|wither_rose|sunflower|lilac|rose_bush|peony|torchflower|wildflowers|pink_petals|\\w*eyeblossom|cactus_flower';
+export const FLOWERS = 'dandelion|poppy|blue_orchid|allium|azure_bluet|\\w+_tulip|oxeye_daisy|cornflower|lily_of_the_valley|wither_rose|sunflower|lilac|rose_bush|peony|torchflower|wildflowers|pink_petals|\\w*eyeblossom|cactus_flower';
 // La prima categoria che corrisponde vince
 export const SHELVES = [
   ['attrezzi e armi', /_(sword|pickaxe|axe|shovel|hoe|spear|helmet|chestplate|leggings|boots|horse_armor|nautilus_armor|harness)$|^(bow|crossbow|trident|mace|shield|shears|flint_and_steel|fishing_rod|brush|spyglass|compass|recovery_compass|clock|elytra|arrow|spectral_arrow|tipped_arrow|totem_of_undying|saddle|lead|name_tag|\w*bucket|wolf_armor|firework_rocket|map|filled_map|bundle|\w+_bundle|\w+_smithing_template)$/],
@@ -21,8 +21,59 @@ export function categoryOf(name, foods = {}) {
   return 'altro';
 }
 
+// Categorie che stanno bene vicine: più alto il numero, più conta tenerle accanto
+const LIKE = [
+  ['cibo', 'raccolto e semi', 2], ['raccolto e semi', 'terra e piante', 1], ['terra e piante', 'legno', 1], ['legno', 'casa e decorazioni', 1],
+  ['legno', 'pietra', 1], ['casa e decorazioni', 'pietra', 1], ['pietra', 'minerali', 2], ['minerali', 'redstone', 1], ['minerali', 'attrezzi e armi', 1],
+  ['attrezzi e armi', 'pozioni e incantesimi', 1], ['pozioni e incantesimi', 'resti dei mostri', 1], ['resti dei mostri', 'altro', 1]
+];
+const alike = (a, b) => (a === b ? 5 : LIKE.find(([x, y]) => (x === a && y === b) || (x === b && y === a))?.[2] || 0);
+// Quanto sono lontane tra loro le casse simili: più basso, meglio è
+const spot = key => key.split(',').map(Number);
+export function spread(labels) {
+  const all = [...labels];
+  let sum = 0;
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const like = Math.max(...all[i][1].flatMap(a => all[j][1].map(b => alike(a, b))));
+    if (like) { const [a, b] = [spot(all[i][0]), spot(all[j][0])]; sum += like * Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }
+  }
+  return sum;
+}
+// Scambia le categorie tra due casse grandi uguali finché quelle simili si avvicinano. Un guadagno minimo non vale lo spostamento,
+// e partendo da una stanza già sistemata non cambia più niente
+function gatherAlike(labels, chests) {
+  const list = [...chests].filter(c => labels.has(c.key)).sort((a, b) => (a.key < b.key ? -1 : 1));
+  const swap = (a, b) => { const x = labels.get(a.key); labels.set(a.key, labels.get(b.key)); labels.set(b.key, x); };
+  for (let turn = 0; turn < 50; turn++) {
+    const now = spread(labels);
+    let best = null, gain = 2;
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      if (list[i].size !== list[j].size) continue;
+      swap(list[i], list[j]);
+      const g = now - spread(labels);
+      swap(list[i], list[j]);
+      if (g > gain) { gain = g; best = [list[i], list[j]]; }
+    }
+    if (!best) return;
+    swap(...best);
+  }
+}
+
 const slotsOf = i => Math.ceil(i.count / i.stack);
 const dist = (a, b) => Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y, a.pos.z - b.pos.z);
+// Giro del magazziniere: elenco di stanze [x, y, z]. Due punti vicini sono la stessa stanza
+// Quanto sono lontane due stanze: l'altezza conta il triplo, perché una può stare sopra l'altra
+export const apart = (p, q) => Math.hypot(p[0] - q[0], 3 * (p[1] - q[1]), p[2] - q[2]);
+// La stanza dove portare la roba: la più vicina entro 48 blocchi, ma non le casse di un allevatore o di un campo, che sono loro
+export const depotFor = (rooms, from, pens = [], min = 0) => rooms.filter(p => !pens.some(q => Math.abs(p[1] - q[1]) < 3 && Math.hypot(p[0] - q[0], p[2] - q[2]) <= 12))
+  .map(p => [Math.hypot(p[0] - from[0], p[1] - from[1], p[2] - from[2]), p]).filter(([d]) => d >= min && d < 48).sort((a, b) => a[0] - b[0])[0]?.[1] || null;
+export const addStop = (list, p) => (list.some(q => apart(p, q) <= 6) ? null : [...list, p]);
+// La posizione nell'elenco della stanza più vicina al punto dato, -1 se non ce n'è
+export const findStop = (list, p) => {
+  const best = list.map((q, i) => [apart(p, q), i]).sort((a, b) => a[0] - b[0])[0];
+  return best && best[0] <= 8 ? best[1] : -1;
+};
+
 // chests: [{ key, pos, size, items: [{ name, count, stack }] }]; saved: { key: categoria } dell'ultima volta; carried: oggetti in mano al bot
 // Restituisce labels (cassa -> categorie) e allowed (oggetto -> casse in cui può stare)
 export function planShelves(chests, saved = {}, carried = [], foods = {}) {
@@ -56,26 +107,35 @@ export function planShelves(chests, saved = {}, carried = [], foods = {}) {
       || chests.filter(c => labels.has(c.key)).sort((a, b) => (b.size - load(b)) - (a.size - load(a)))[0];
     if (c) labels.get(c.key).push(cat);
   }
-  // Dentro la categoria ogni oggetto ha la sua cassa: quella dove ce n'è già di più, se ci sta
-  const used = new Map(chests.map(c => [c.key, 0]));
-  const allowed = new Map();
-  const extra = []; // quello che non sta nelle casse della sua categoria
-  for (const t of [...total.values()].sort((a, b) => b.slots - a.slots || (a.name < b.name ? -1 : 1))) {
-    const amount = c => c.items.filter(i => i.name === t.name).reduce((s, i) => s + i.count, 0);
-    const list = mine(t.cat).sort((a, b) => amount(b) - amount(a) || used.get(a.key) - used.get(b.key));
-    let rest = t.slots;
-    const out = [];
-    const whole = list.find(c => c.size - used.get(c.key) >= rest);
-    for (const c of whole ? [whole] : list) {
-      const n = Math.min(rest, c.size - used.get(c.key));
-      if (n <= 0) continue;
-      used.set(c.key, used.get(c.key) + n);
-      out.push(c.key);
-      if (!(rest -= n)) break;
+  // Dentro la categoria ogni oggetto ha la sua cassa: quella dove ce n'è già di più, se ci sta tutto
+  const pack = () => {
+    const used = new Map(chests.map(c => [c.key, 0]));
+    const allowed = new Map();
+    const extra = []; // quello che non sta nelle casse della sua categoria
+    let split = null; // categoria di un oggetto diviso in due casse che in una vuota starebbe tutto insieme
+    for (const t of [...total.values()].sort((a, b) => b.slots - a.slots || (a.name < b.name ? -1 : 1))) {
+      const amount = c => c.items.filter(i => i.name === t.name).reduce((s, i) => s + i.count, 0);
+      const list = mine(t.cat).sort((a, b) => amount(b) - amount(a) || used.get(a.key) - used.get(b.key));
+      let rest = t.slots;
+      const out = [];
+      const whole = list.find(c => c.size - used.get(c.key) >= rest);
+      if (!whole && chests.some(c => !labels.has(c.key) && c.size >= t.slots)) split ||= t.cat;
+      for (const c of whole ? [whole] : list) {
+        const n = Math.min(rest, c.size - used.get(c.key));
+        if (n <= 0) continue;
+        used.set(c.key, used.get(c.key) + n);
+        out.push(c.key);
+        if (!(rest -= n)) break;
+      }
+      allowed.set(t.name, out);
+      if (rest > 0) extra.push({ t, rest });
     }
-    allowed.set(t.name, out);
-    if (rest > 0) extra.push({ t, rest });
-  }
+    return { used, allowed, extra, split };
+  };
+  gatherAlike(labels, chests);
+  let done = pack();
+  for (let k = 0; k < chests.length && done.split && claim(done.split); k++) { gatherAlike(labels, chests); done = pack(); }
+  const { used, allowed, extra } = done;
   // L'eccedenza va dove c'è posto, tutta insieme se possibile: prima dove ce n'è già, poi nella cassa più libera
   for (const { t, rest: over } of extra) {
     let rest = over;

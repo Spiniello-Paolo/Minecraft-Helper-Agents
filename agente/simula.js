@@ -5,7 +5,8 @@
 //   Senza coordinate usa quelle scritte in locale/simula.txt (non pubblicato), se c'è
 //   ONDATE=1      gruppi di mostri verso il posto della guardia ogni 45 secondi; a metà prova la guardia muore, più tardi resta senza spada
 import fs from 'fs';
-import { SERVER, SAVES } from './percorsi.js';
+import { SERVER } from './percorsi.js';
+import { copyWorld, lastWorld } from './copia.js';
 import path from 'path';
 import crypto from 'crypto';
 import { spawn } from 'child_process';
@@ -26,8 +27,7 @@ const [X, Y, Z] = place.map(Math.floor);
 const HOME = SERVER;
 const DIR = path.join(HOME, 'copia-mondo');
 // MONDO = cartella del mondo da copiare; altrimenti l'ultimo giocato
-const FROM = process.env.MONDO || fs.readdirSync(SAVES).map(n => path.join(SAVES, n)).filter(d => fs.existsSync(path.join(d, 'level.dat')))
-  .sort((a, b) => fs.statSync(path.join(b, 'level.dat')).mtimeMs - fs.statSync(path.join(a, 'level.dat')).mtimeMs)[0];
+const FROM = process.env.MONDO || lastWorld();
 const PORT = 25570, MIN = (args.length >= 3 ? args[3] : args[0]) || 10, SOLO = process.env.SOLO;
 const OUT = path.join(here, 'dati', 'mestieri', 'simulazione');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -37,8 +37,7 @@ const say = t => console.log(`${((Date.now() - t0) / 1000).toFixed(0).padStart(4
 fs.mkdirSync(DIR, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 fs.rmSync(path.join(OUT, 'tracce.txt'), { force: true });
-fs.rmSync(path.join(DIR, 'mondo'), { recursive: true, force: true }); // solo la copia della prova precedente
-fs.cpSync(FROM, path.join(DIR, 'mondo'), { recursive: true, filter: f => path.basename(f) !== 'session.lock' });
+copyWorld(FROM, path.join(DIR, 'mondo')); // al posto della copia della prova precedente
 fs.copyFileSync(path.join(HOME, 'eula.txt'), path.join(DIR, 'eula.txt'));
 fs.writeFileSync(path.join(DIR, 'server.properties'), [`server-port=${PORT}`, 'server-ip=127.0.0.1', 'online-mode=false', 'enforce-secure-profile=false', 'level-name=mondo', 'gamemode=survival', 'difficulty=normal',
   'view-distance=8', 'simulation-distance=8', 'max-players=8', 'spawn-protection=0', 'motd=Copia di prova'].join('\n'));

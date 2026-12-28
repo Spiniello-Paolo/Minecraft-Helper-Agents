@@ -15,6 +15,7 @@ import { createWorker, CROP_VALUE, LOOT, worth } from './ruoli.js';
 import { isHostile } from './percezione.js';
 import { createStrategies } from './strategie.js';
 import { CHARACTERS, createPlayer } from './giocatore.js';
+import { boxAt, copyWorld, isOpen, lastWorld, replica, volume } from './copia.js';
 import { watchFreeze } from './sentinella.mjs';
 
 // "npm run mostra": un bot alla volta, solo su ordine (chat o dati/mestieri/ordine.txt), senza toccare i punteggi
@@ -35,6 +36,8 @@ fs.mkdirSync(WORLD, { recursive: true });
 watchFreeze(path.join(DATA, 'blocchi.txt'));
 const LOG = path.join(DATA, 'episodi.jsonl');
 let current = null; // il lavoro in corso, per poterlo fermare
+// CASA=x,y,z,metà: le guardie si allenano attorno a una casa vera, in una copia del mondo senza torce (MONDO=cartella, altrimenti l'ultimo giocato)
+const CASA = process.env.CASA ? process.env.CASA.split(',').map(Number) : null;
 const strategies = createStrategies(path.join(DATA, 'strategie.json'));
 // Con tanti bot il lavoro si divide in più processi (SQUADRA = numeri dei bot di questo gruppo): in uno solo
 // i calcoli dei percorsi di un bot terrebbero fermi tutti gli altri. Server, comandi e file comuni restano al principale.
@@ -61,6 +64,12 @@ if (squad) {
   }
   const eula = path.join(HOME, 'eula.txt');
   if (!/eula=true/.test(fs.readFileSync(eula, 'utf8'))) { say(`EULA non accettata in ${HOME}.`); process.exit(1); }
+  if (CASA) {
+    const from = process.env.MONDO || lastWorld();
+    if (isOpen(from)) { say('Il mondo è aperto: chiudi prima il gioco.'); process.exit(1); }
+    say('Copio il mondo...');
+    copyWorld(from, path.join(WORLD, 'mondo'));
+  }
   fs.copyFileSync(eula, path.join(WORLD, 'eula.txt'));
   fs.writeFileSync(path.join(WORLD, 'server.properties'), [
     `server-port=${PORT}`, 'server-ip=127.0.0.1', 'online-mode=false', 'level-name=mondo', 'level-seed=20261225', 'gamemode=survival',
@@ -132,6 +141,21 @@ if (!squad) cmd('time set noon');
 if (!squad) cmd('gamerule random_tick_speed 60'); // piante circa 20 volte più veloci: conta la strategia, non l'attesa
 if (!squad) say(show ? 'Server pronto, aspetto un ordine.' : `Server pronto. ${slots.map(s => s.join('+')).join(', ')} per ${minutes} minuti.`);
 
+if (CASA && !squad) {
+  const b = boxAt(CASA), area = `${b.from.join(' ')} ${b.to.join(' ')}`;
+  cmd(`gamerule max_block_modifications ${volume(b)}`);
+  cmd('gamerule random_tick_speed 3');
+  cmd('gamerule advance_time false');
+  cmd('gamerule advance_weather false');
+  cmd('gamerule spawn_mobs true');
+  cmd('weather clear');
+  cmd('time set 18000');
+  cmd(`forceload add ${b.from[0]} ${b.from[2]} ${b.to[0]} ${b.to[2]}`);
+  await sleep(12_000);
+  // Al buio, come casa la prima notte: i mostri arrivano da tutte le parti
+  for (const t of ['torch', 'wall_torch', 'soul_torch', 'soul_wall_torch', 'copper_torch', 'copper_wall_torch', 'lantern', 'soul_lantern']) cmd(`fill ${area} minecraft:air replace minecraft:${t}`);
+}
+
 const deadline = Number(process.env.SCADENZA) || Date.now() + minutes * 60_000;
 const item = (slot, id, n = 1) => `{Slot:${slot}b,id:"minecraft:${id}",count:${n}}`;
 const chest = (p, list) => cmd(`setblock ${p.x} ${p.y} ${p.z} minecraft:chest{Items:[${list.join(',')}]} replace`);
@@ -142,6 +166,7 @@ let site = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'pos
 const bowmen = g => (TEAM > 1 ? g.arco ?? Number(process.env.ARCO ?? 1) : 0); // 1: l'ultima guardia sta sul tetto con l'arco, 2: tutte, 0: nessuna
 const genes_arco = g => bowmen(g) > 0;
 const HOUSE = 3; // metà larghezza della casa da difendere
+const HALF = CASA ? CASA[3] || 4 : HOUSE;
 const TEAM = Math.min(3, Number(process.env.SQUADRA_GUARDIE || 3)); // guardie per casa
 // Terreno naturale: contadini e guardie lavorano ogni volta in un posto diverso del mondo. ARENA=piatta per le vecchie piattaforme
 const WILD = process.env.ARENA !== 'piatta';
@@ -255,6 +280,7 @@ const arenas = {
   },
   // Una casa in mezzo a un prato, con un abitante dentro. Tutto chiuso in una scatola a prova di creeper
   guardia(g, k, spot) {
+    if (CASA) return realHouse(k);
     const p = spot ? spot.offset(0, 0, -5) : new Vec3(1000 + k * 100, 150, 1300);
     const free = spot && hold(p.offset(0, 0, 5), 24);
     if (!spot) cmd(`forceload add ${p.x - 24} ${p.z - 24} ${p.x + 24} ${p.z + 28}`);
@@ -282,10 +308,41 @@ const arenas = {
       // tetto più largo dei muri: i ragni non riescono a salirci e l'arciere si affaccia dal bordo
       if (genes_arco(g)) fill(post.offset(-HOUSE - 1, 4, -HOUSE - 1), post.offset(HOUSE + 1, 4, HOUSE + 1), 'oak_planks');
       cmd(`summon minecraft:villager ${post.x} ${p.y} ${post.z} {NoAI:1b,PersistenceRequired:1b,CustomName:"Abitante${k}"}`);
-      chest(p, Array.from({ length: TEAM }, (_, i) => ['iron_sword', 'shield', 'iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots'].map((n, j) => item(i * 6 + j, n)).concat(item(24 - i, 'cooked_beef', 64), item(18 + i, 'iron_sword'))).flat());
+      chest(p, guardKit());
     } };
   }
 };
+
+// Una replica della casa vera e dei suoi dintorni, rifatta a ogni prova. La cassa più vicina al posto (o una nuova) diventa quella delle guardie
+function realHouse(k) {
+  const from = boxAt(CASA), to = boxAt(replica(CASA, k)), post = new Vec3(...replica(CASA, k));
+  const zone = `${to.from[0]} ${to.from[2]} ${to.to[0]} ${to.to[2]}`;
+  const wipe = () => cmd(`kill @e[type=!player,x=${post.x},y=${post.y},z=${post.z},distance=..60]`);
+  cmd(`forceload add ${zone}`);
+  const arena = { p: post, post, spots: null, clear: wipe, build() {
+    wipe();
+    cmd(`clone ${from.from.join(' ')} ${from.to.join(' ')} ${to.from.join(' ')}`);
+    wipe(); // gli oggetti usciti dai blocchi sostituiti
+  }, async locate(bot) {
+    cmd(`effect give ${bot.username} minecraft:resistance 10 4 true`);
+    cmd(`tp ${bot.username} ${post.x}.5 ${post.y + 1} ${post.z}.5`);
+    for (let i = 0; i < 40 && !(bot.entity.position.distanceTo(post) < 12 && bot.blockAt(post.offset(12, 0, 12)) && bot.blockAt(post.offset(-12, 0, -12))); i++) await sleep(250);
+    await sleep(1000);
+    const open = q => [0, 1].every(d => bot.blockAt(q.offset(0, d, 0))?.boundingBox === 'empty' && !/water|lava/.test(bot.blockAt(q.offset(0, d, 0)).name)) && bot.blockAt(q.offset(0, -1, 0))?.boundingBox === 'block';
+    const cells = [];
+    for (let x = -8; x <= 8; x++) for (let y = -2; y <= 2; y++) for (let z = -8; z <= 8; z++) if (open(post.offset(x, y, z))) cells.push(post.offset(x, y, z));
+    const near = q => cells.filter(c => !c.equals(q) && Math.abs(c.y - q.y) <= 1 && c.distanceTo(q) < 4).sort((a, b) => a.distanceTo(q) - b.distanceTo(q));
+    const boxes = bot.findBlocks({ point: post, matching: bot.registry.blocksByName.chest.id, maxDistance: 8, count: 20 }).filter(c => Math.abs(c.y - post.y) <= 2).sort((a, b) => a.distanceTo(post) - b.distanceTo(post));
+    const p = boxes.find(c => near(c).length >= TEAM) || cells.sort((a, b) => a.distanceTo(post) - b.distanceTo(post)).find(c => near(c).length >= TEAM);
+    if (!p) throw new Error('attorno al posto non c\'è spazio');
+    arena.p = p;
+    arena.spots = near(p);
+    chest(p, guardKit());
+    if (!p.equals(post) && open(post)) cmd(`summon minecraft:villager ${post.x} ${post.y} ${post.z} {NoAI:1b,PersistenceRequired:1b,CustomName:"Abitante${k}"}`);
+  } };
+  return arena;
+}
+const guardKit = () => Array.from({ length: TEAM }, (_, i) => ['iron_sword', 'shield', 'iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots'].map((n, j) => item(i * 6 + j, n)).concat(item(24 - i, 'cooked_beef', 64), item(18 + i, 'iron_sword'))).flat();
 
 function connect(name) {
   return new Promise((resolve, reject) => {
@@ -302,6 +359,7 @@ function connect(name) {
 function waves(p, active, bot = null, tag = 'onda', tally = { n: 0 }) {
   // Il terreno sotto gli alberi: altrimenti i mostri nascerebbero in cima ai tronchi
   const ground = (x, z) => { for (let y = p.y + 14; bot && y > p.y - 14; y--) { const b = bot.blockAt(new Vec3(x, y, z)); if (b && /water|lava/.test(b.name)) return null; if (b?.boundingBox === 'block' && !PLANT.test(b.name)) return y + 1; } return null; };
+  const natural = (x, z) => { const y = ground(x, z); return y !== null && /grass_block|dirt|podzol|mycelium|sand|gravel|stone|mud|clay|snow|moss/.test(bot.blockAt(new Vec3(x, y - 1, z))?.name || ''); };
   const kinds = ['zombie', 'skeleton', 'spider', 'zombie', 'creeper', 'husk'];
   let n = 0;
   return (async () => {
@@ -312,7 +370,10 @@ function waves(p, active, bot = null, tag = 'onda', tally = { n: 0 }) {
         tally.n++;
         const kind = kinds[(n + i) % kinds.length];
         const hat = WILD && /zombie|skeleton/.test(kind) ? ',equipment:{head:{id:"minecraft:leather_helmet",count:1}}' : ''; // non bruciano al sole
-        const x = Math.round(p.x + Math.cos(a) * 17), z = Math.round(p.z + Math.sin(a) * 17), y = WILD ? ground(x, z) : p.y;
+        let x = Math.round(p.x + Math.cos(a) * 17), z = Math.round(p.z + Math.sin(a) * 17);
+        // attorno a una casa vera ci sono altri edifici: non sui tetti
+        for (let t = 1; CASA && t < 12 && !natural(x, z); t++) { x = Math.round(p.x + Math.cos(a + t * 0.5) * 17); z = Math.round(p.z + Math.sin(a + t * 0.5) * 17); }
+        const y = WILD ? ground(x, z) : p.y;
         cmd(`${y === null ? `execute positioned ${x} ${p.y} ${z} positioned over motion_blocking_no_leaves run summon minecraft:${kind} ~ ~ ~` : `summon minecraft:${kind} ${x} ${y} ${z}`} {PersistenceRequired:1b,Tags:["${tag}"]${hat}}`);
       }
       for (let i = 0; i < 15 && active(); i++) await sleep(1000);
@@ -348,7 +409,7 @@ const grave = (role, id, box) => fs.appendFileSync(path.join(DATA, 'morti.jsonl'
 async function teamEpisode(bots, k) {
   const { id, genes } = await pick('guardia', k);
   let arena, p, post;
-  try { arena = arenas.guardia(genes, k, WILD ? await land(bots[0], LAND.guardia) : null); } catch (e) { say(`Allievo${k + 1}: ${e.message}`); record(bots[0].username, 'guardia', id, genes, null, false, Date.now(), {}, e.message); return; }
+  try { arena = arenas.guardia(genes, k, WILD && !CASA ? await land(bots[0], LAND.guardia) : null); } catch (e) { say(`Allievo${k + 1}: ${e.message}`); record(bots[0].username, 'guardia', id, genes, null, false, Date.now(), {}, e.message); return; }
   ({ p, post } = arena);
   const begun = Date.now();
   const names = bots.map(b => b.username);
@@ -356,8 +417,9 @@ async function teamEpisode(bots, k) {
   const broken = new Set(); // pezzi di casa distrutti
   let done = false, score = null, info = {}, error = '', lost = false;
   const tapes = bots.map(recorder);
-  const inHouse = q => Math.abs(q.x - post.x) <= HOUSE && Math.abs(q.z - post.z) <= HOUSE && q.y >= post.y && q.y <= post.y + 4;
-  const onBlock = (was, now) => { if (was && now && inHouse(now.position) && /planks|glass|door/.test(was.name) && !/planks|glass|door/.test(now.name)) broken.add(`${now.position}`); };
+  const inHouse = q => Math.abs(q.x - post.x) <= HALF && Math.abs(q.z - post.z) <= HALF && q.y >= post.y && q.y <= post.y + 4;
+  const WALLS = CASA ? /planks|glass|door|_log$|stairs|slab|fence|bricks|chest/ : /planks|glass|door/;
+  const onBlock = (was, now) => { if (was && now && inHouse(now.position) && WALLS.test(was.name) && !WALLS.test(now.name)) broken.add(`${now.position}`); };
   const onLine = l => { if (l.includes(`'Abitante${k}'`) && /died/.test(l)) lost = true; };
   const dead = new Set();
   let workers = [];
@@ -366,9 +428,11 @@ async function teamEpisode(bots, k) {
     await sleep(4000);
     arena.build();
     await sleep(500);
+    if (arena.locate) { await arena.locate(bots[0]); p = arena.p; }
     for (const [i, b] of bots.entries()) {
       cmd(`clear ${b.username}`);
-      cmd(`tp ${b.username} ${p.x + 1 - i * 2}.5 ${p.y} ${p.z}.5`);
+      const s = arena.spots?.[i] || p.offset(1 - i * 2, 0, 0);
+      cmd(`tp ${b.username} ${s.x}.5 ${s.y} ${s.z}.5`);
       cmd(`effect give ${b.username} minecraft:instant_health 1 5`);
       cmd(`effect give ${b.username} minecraft:saturation 1 20`);
     }
@@ -398,7 +462,7 @@ async function teamEpisode(bots, k) {
           await w.archer(post.offset(0, 5, 0), HOUSE + 1, ms - (Date.now() - start)); // se cade continua con la spada
         }
         const left = ms - Math.max(i * 2500, Date.now() - start);
-        if (left > 0) await w.guard(p, genes, left, post, HOUSE);
+        if (left > 0) await w.guard(p, genes, left, post, HALF);
       } catch (e) { const why = dead.has(names[i]) ? 'morto' : e.message; if (!error || error === 'morto') error = why; }
       return Math.min(Date.now() - start, ms) / 60_000;
     }));
